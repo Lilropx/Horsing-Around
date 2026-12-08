@@ -767,11 +767,10 @@ MonoBehaviour:
     anchored: 1
   budgetAtMinDifficulty: 1
   budgetAtMaxDifficulty: 4
-  forceSpawn:
-  - {fileID: 6095917939537110734, guid: 86b42d1643b240b44ada34dcd8c9c953, type: 3}
-  minRoomsFromStart: 3
-  minRoomsBetweenMonsters: 2
-  minDistanceFromPlayer: 10
+  forceSpawn: []
+  minRoomsFromStart: 4
+  minRoomsBetweenMonsters: 10
+  minDistanceFromPlayer: 15
   activationRooms: {x: 1, y: 2}
   wakeDistance: 4
   maxDormantTime: {x: 240, y: 90}
@@ -827,7 +826,7 @@ MonoBehaviour:
   minHammerReach: 2.5
   hidingSpotPrefab: {fileID: 4562749514523406150, guid: 3ef6a56847c33584196ef2ab2748e1b3, type: 3}
   hidingSpotChance: {x: 0.45, y: 0.3}
-  minHidingSpots: 2
+  minHidingSpots: 1
   obstaclePrefabs:
   - {fileID: 4990103082476650748, guid: d4fd0e8cea18a7b498db8e0a22dced16, type: 3}
   - {fileID: 752103130434085054, guid: 324a124435931f940abcd84c41f1793a, type: 3}
@@ -848,6 +847,7 @@ MonoBehaviour:
   wallHitNoise: 14
   moneyGoalFraction: 1
   createQuests: 1
+  spareMaterialChance: 0.55
   dirtTint: {r: 0.2, g: 0.15, b: 0.06, a: 1}
   dirtPalette:
   - {r: 0.5, g: 0.02, b: 0.02, a: 1}
@@ -856,6 +856,18 @@ MonoBehaviour:
   - {r: 0.08, g: 0.06, b: 0.1, a: 1}
   mudColor: {r: 0.2, g: 0.13, b: 0.06, a: 1}
   demolitionMarkColor: {r: 0.85, g: 0.08, b: 0.05, a: 1}
+  slotVariantChance: 0.6
+  breachChance: {x: 0.5, y: 0.8}
+  throwableCount: {x: 4, y: 7}
+  bulbCount: {x: 1, y: 3}
+  squeakyCount: {x: 2, y: 4}
+  trashCount: {x: 2, y: 4}
+  paintCount: {x: 1, y: 3}
+  bulbReward: 20
+  boardReward: 15
+  trashReward: 10
+  paintReward: 20
+  bulbReachBottom: 1.7
 --- !u!114 &220273512
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -1015,6 +1027,11 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: b00a6800bd1ed23409a095475344d491, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::HouseDecay
+  vandalism: 1.5
+  graffitiPerRoom: 1.4
+  fistHolesPerRoom: 0.7
+  litterPerCell: 0.8
+  scorchChance: 0.22
   levelGenerator: {fileID: 220273507}
   inEditMode: 0
   baseIntensity: 0.55
@@ -1025,7 +1042,6 @@ MonoBehaviour:
   knockChairChance: 0.4
   knockLampChance: 0.25
   tipDecorChance: 0.3
-  dustSheetChance: 0.4
   tvStaticChance: 0.5
   wallDecalsPerCell: 3
   floorClutterPerCell: 1.6

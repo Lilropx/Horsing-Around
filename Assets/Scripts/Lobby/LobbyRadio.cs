@@ -1,11 +1,13 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.InputSystem;
 
 /// <summary>
 /// Radio trên bàn làm việc trong xe tải.
 ///  - Nhạc: thả file vào Assets/Resources/Audio/Radio (mp3 / ogg / wav), phát theo thứ tự tên file, hết bài tự sang bài sau.
 ///    Thư mục trống thì phát giai điệu tổng hợp.
 ///  - Nhìn vào thân radio + [E]: tạm dừng / phát tiếp (giữ nguyên chỗ đang nghe).
+///  - Nhìn vào radio (thân hoặc 2 nút) + [Q]: bài sau.
 ///  - 2 nút trên nóc: ◀◀ bài trước, ▶▶ bài sau (mỗi nút là một Interactable riêng, dựng lúc chạy).
 /// File nhạc không qua SfxProcessor (giữ nguyên chất lượng, stereo, dài bao nhiêu cũng được).
 /// </summary>
@@ -13,10 +15,15 @@ public class LobbyRadio : Interactable
 {
     public const string Folder = "Audio/Radio";
 
+    [Header("Điều khiển")]
+    [Tooltip("Phím chuyển bài sau khi đang nhìn vào radio")]
+    [SerializeField] private Key skipKey = Key.Q;
+
     private AudioSource source;
     private readonly List<AudioClip> tracks = new List<AudioClip>();
     private int index;
     private bool paused;
+    private int lastLookFrame = -10; // frame gần nhất người chơi nhìn vào radio (hoặc nút của nó)
 
     private void Start()
     {
@@ -43,6 +50,14 @@ public class LobbyRadio : Interactable
 
     private void Update()
     {
+        // Nhấn Q khi đang nhìn vào radio -> bài sau.
+        // OnLook() được gọi mỗi frame người chơi ngắm vào radio, nên dùng nó để biết "đang nhìn".
+        // Cho phép lệch 1 frame vì thứ tự Update giữa các script không cố định.
+        if (Keyboard.current != null
+            && Keyboard.current[skipKey].wasPressedThisFrame
+            && Time.frameCount - lastLookFrame <= 1)
+            Skip(1);
+
         // Hết bài -> sang bài sau (không tính lúc đang tạm dừng)
         if (!paused && source != null && !source.loop && !source.isPlaying && source.clip != null
             && source.clip.loadState == AudioDataLoadState.Loaded)
@@ -51,8 +66,15 @@ public class LobbyRadio : Interactable
 
     private string TrackName => tracks.Count > 0 && tracks[index] != null ? tracks[index].name : "Static";
 
-    public override string OnLook() =>
-        (paused ? "[E] Play radio" : "[E] Pause radio") + $"\n<size=80%>Track {index + 1}/{tracks.Count}: {TrackName}</size>";
+    public override string OnLook()
+    {
+        NotifyLooked();
+        return (paused ? "[E] Play radio" : "[E] Pause radio") + "  [Q] Next track"
+             + $"\n<size=80%>Track {index + 1}/{tracks.Count}: {TrackName}</size>";
+    }
+
+    /// <summary>RadioButton gọi hàm này để phím Q cũng hoạt động khi đang nhìn vào nút.</summary>
+    public void NotifyLooked() => lastLookFrame = Time.frameCount;
 
     protected override void Interact()
     {
@@ -155,7 +177,11 @@ public class RadioButton : Interactable
         dir = direction;
     }
 
-    public override string OnLook() => dir < 0 ? "[E] Previous track" : "[E] Next track";
+    public override string OnLook()
+    {
+        if (radio != null) radio.NotifyLooked(); // nhìn vào nút thì phím Q cũng có tác dụng
+        return dir < 0 ? "[E] Previous track" : "[E] Next track";
+    }
 
     protected override void Interact() => radio?.Skip(dir);
 }

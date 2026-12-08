@@ -32,7 +32,6 @@ public partial class HouseDecay : MonoBehaviour
     [SerializeField, Range(0f, 1f)] private float knockChairChance = 0.4f;
     [SerializeField, Range(0f, 1f)] private float knockLampChance = 0.25f;
     [SerializeField, Range(0f, 1f)] private float tipDecorChance = 0.3f;
-    [SerializeField, Range(0f, 1f)] private float dustSheetChance = 0.4f;
     [SerializeField, Range(0f, 1f)] private float tvStaticChance = 0.5f;
 
     [Header("Chi tiết (số lượng ở mức 1)")]
@@ -60,7 +59,6 @@ public partial class HouseDecay : MonoBehaviour
     private static readonly Color Rubble = new Color(0.68f, 0.64f, 0.56f);
     private static readonly Color Dust = new Color(0.45f, 0.43f, 0.4f);
     private static readonly Color Plank = new Color(0.3f, 0.2f, 0.12f);
-    private static readonly Color Sheet = new Color(0.8f, 0.78f, 0.72f);
     private static readonly Color Wire = new Color(0.05f, 0.05f, 0.05f);
     private static readonly Color WebColor = new Color(0.85f, 0.85f, 0.85f, 0.28f);
 
@@ -120,7 +118,6 @@ public partial class HouseDecay : MonoBehaviour
                 if (n.StartsWith("Painting") || n.StartsWith("Clock") || n.StartsWith("Mirror")) FrameDecay(room, t, k);
                 else if (n.StartsWith("Dining_Chair") || n.StartsWith("Stool")) { if (Roll(knockChairChance * k * FurnitureBoost)) KnockOver(room, t); }
                 else if (n.StartsWith("Lamp_Tall")) { if (Roll(knockLampChance * k * FurnitureBoost)) KnockOver(room, t); }
-                else if (IsSheetable(n) && t.GetComponentInChildren<BatteryPickup>() == null && Roll(dustSheetChance * k)) { Sheeted.Add(t); sheeted.Add(DustSheet(decay, t)); }
                 else if ((n.StartsWith("TV_Retro") || n.StartsWith("TV_Modern")) && Roll(tvStaticChance * k)) TvStatic(decay, t);
             }
 
@@ -141,10 +138,6 @@ public partial class HouseDecay : MonoBehaviour
         }
         Physics.SyncTransforms();
     }
-
-    private static bool IsSheetable(string n) =>
-        n.StartsWith("Sofa") || n.StartsWith("Armchair") || n.StartsWith("Bed_") || n.StartsWith("Dining_Table") ||
-        n.StartsWith("Nightstand_") || n.StartsWith("Side_table"); // Desk / Dresser: ngăn kéo mở được, không phủ vải
 
     /// <summary>Nội thất đã bị phủ vải ở căn nhà hiện tại (LightingDirector không đặt pin lên mặt).</summary>
     public static readonly HashSet<Transform> Sheeted = new HashSet<Transform>();
@@ -204,42 +197,24 @@ public partial class HouseDecay : MonoBehaviour
         t.position += Vector3.up * (before.min.y - after.min.y);
     }
 
-    private Bounds DustSheet(Transform parent, Transform furniture)
-    {
-        Bounds b = WorldBounds(furniture);
-        b.Expand(new Vector3(0.08f, 0f, 0.08f));
-        float floorY = b.min.y;
-        var root = new GameObject("DustSheet").transform;
-        root.SetParent(parent, true);
-
-        // Khối vải trùm + phần vải dồn dưới sàn + vài nếp gấp
-        float top = b.max.y + 0.03f;
-        Box(root, new Vector3(b.center.x, (floorY + 0.03f + top) * 0.5f, b.center.z),
-            new Vector3(b.size.x, top - floorY - 0.03f, b.size.z), Quaternion.identity, Sheet);
-        Box(root, new Vector3(b.center.x, floorY + 0.012f, b.center.z),
-            new Vector3(b.size.x + 0.3f, 0.024f, b.size.z + 0.3f), Quaternion.Euler(0f, Range(-6f, 6f), 0f), Sheet * 0.95f);
-        int folds = 2 + rng.Next(3);
-        for (int i = 0; i < folds; i++)
-        {
-            var p = new Vector3(b.center.x + Range(-0.35f, 0.35f) * b.size.x, top + 0.015f, b.center.z + Range(-0.35f, 0.35f) * b.size.z);
-            Box(root, p, new Vector3(Range(0.2f, 0.6f), 0.04f, Range(0.06f, 0.15f)), Quaternion.Euler(0f, Range(0f, 180f), 0f), Sheet * 0.92f);
-        }
-        b.max = new Vector3(b.max.x, top, b.max.z);
-        return b;
-    }
-
     private void TvStatic(Transform parent, Transform tv)
     {
         Bounds b = WorldBounds(tv);
         Vector3 front = tv.forward;
         float depth = Mathf.Abs(Vector3.Dot(b.extents, new Vector3(Mathf.Abs(front.x), 0f, Mathf.Abs(front.z))));
-        Vector3 pos = new Vector3(b.center.x, b.center.y + b.size.y * 0.05f, b.center.z) + front * (depth + 0.012f);
-        float w = Mathf.Max(b.size.x, b.size.z) * 0.62f;
+        // Màn hình theo thân TV (bỏ phần ăng-ten của TV cổ), rộng theo trục ngang của chính TV
+        bool retro = tv.name.StartsWith("TV_Retro");
+        float cy = retro ? b.min.y + b.size.y * 0.32f : b.center.y;
+        float hgt = b.size.y * (retro ? 0.3f : 0.78f);
+        Vector3 rightAxis = tv.right;
+        float wide = Mathf.Abs(Vector3.Dot(b.size, new Vector3(Mathf.Abs(rightAxis.x), 0f, Mathf.Abs(rightAxis.z))));
+        Vector3 pos = new Vector3(b.center.x, cy, b.center.z) + front * (depth + 0.006f);
+        float w = wide * (retro ? 0.55f : 0.9f);
 
         var go = new GameObject("TvStatic");
         go.transform.SetParent(parent, true);
         go.transform.SetPositionAndRotation(pos, Quaternion.LookRotation(-front, Vector3.up));
-        Transform screen = Box(go.transform, pos, new Vector3(w, b.size.y * 0.55f, 0.004f), go.transform.rotation, new Color(0.7f, 0.75f, 0.8f), emissive: true);
+        Transform screen = Box(go.transform, pos, new Vector3(w, hgt, 0.004f), go.transform.rotation, new Color(0.7f, 0.75f, 0.8f), emissive: true);
 
         var light = new GameObject("Glow").AddComponent<Light>();
         light.transform.SetParent(go.transform, false);

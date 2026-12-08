@@ -77,7 +77,6 @@ public class BloodTrail : MonoBehaviour
         if (!warned)
         {
             warned = true;
-            ScreenOverlay.Instance.Toast("You're bleeding... something under the floor can smell it.", 4f);
         }
     }
 

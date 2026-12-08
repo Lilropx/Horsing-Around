@@ -100,11 +100,8 @@ public abstract class MonsterBase : MonoBehaviour
     /// <summary>Người quái này muốn nhắm hơn người gần nhất (vd. cá mập: người đang chảy máu). Null = theo người gần nhất.</summary>
     public virtual PlayerTarget PreferredTarget() => null;
 
-    /// <summary>Thông báo trên màn hình người đang bị nhắm.</summary>
-    protected void TargetToast(string message, float duration = 3f)
-    {
-        if (target != null) target.Toast(message, duration);
-    }
+    /// <summary>Đã tắt: quái không hiện chữ gợi ý / báo hiệu - người chơi tự khám phá qua âm thanh, ánh sáng, hành vi.</summary>
+    protected void TargetToast(string message, float duration = 3f) { }
 
     /// <summary>Gửi âm thanh này cho client (bóng quái ở client phát lại). Các Play(clip) của quái gọi hàm này.</summary>
     protected void ShareSound(AudioClip clip, float volume = 1f) => NetMonsterProxy.ShareSound(this, clip, volume);

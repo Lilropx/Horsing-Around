@@ -30,6 +30,81 @@ public class BulbSocket : ChoreTask
         if (gen != null) ps.Prepare(gen);
         ps.BreakBulb(lamp);
         ps.PowerChanged += OnPowerChanged;
+        BuildDeadBulbCue();
+    }
+
+    // ================================================================ Dấu hiệu đèn chết (không chữ): bóng vỡ lủng lẳng + tia lửa lách tách
+
+    private Transform cue;
+    private ParticleSystem sparks;
+    private float nextSpark;
+
+    private void BuildDeadBulbCue()
+    {
+        if (lamp == null) return;
+        cue = new GameObject("DeadBulbCue").transform;
+        cue.SetParent(transform, true);
+        cue.position = lamp.transform.position + Vector3.down * 0.12f;
+        var mat = new Material(Shader.Find("Universal Render Pipeline/Lit"));
+        mat.SetColor("_BaseColor", new Color(0.18f, 0.17f, 0.15f));
+        var socketMat = new Material(mat);
+        socketMat.SetColor("_BaseColor", new Color(0.55f, 0.55f, 0.58f));
+        socketMat.SetFloat("_Metallic", 0.8f);
+        Part(PrimitiveType.Cylinder, new Vector3(0f, -0.03f, 0f), new Vector3(0.06f, 0.035f, 0.06f), Vector3.zero, socketMat);
+        // Bóng vỡ: nửa cầu đen cháy + mảnh nhọn, treo nghiêng như sắp rơi
+        Part(PrimitiveType.Sphere, new Vector3(0.01f, -0.1f, 0f), new Vector3(0.09f, 0.08f, 0.09f), new Vector3(0f, 0f, 18f), mat);
+        Part(PrimitiveType.Cube, new Vector3(0.03f, -0.15f, 0.01f), new Vector3(0.012f, 0.05f, 0.03f), new Vector3(10f, 0f, 35f), mat);
+        Part(PrimitiveType.Cube, new Vector3(-0.025f, -0.145f, -0.01f), new Vector3(0.01f, 0.04f, 0.025f), new Vector3(-15f, 20f, -25f), mat);
+
+        var go = new GameObject("Sparks");
+        go.transform.SetParent(cue, false);
+        go.transform.localPosition = new Vector3(0f, -0.08f, 0f);
+        sparks = go.AddComponent<ParticleSystem>();
+        sparks.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+        var main = sparks.main;
+        main.playOnAwake = false;
+        main.loop = false;
+        main.startLifetime = new ParticleSystem.MinMaxCurve(0.2f, 0.45f);
+        main.startSpeed = new ParticleSystem.MinMaxCurve(0.6f, 1.8f);
+        main.startSize = new ParticleSystem.MinMaxCurve(0.012f, 0.025f);
+        main.startColor = new ParticleSystem.MinMaxGradient(new Color(1f, 0.9f, 0.5f), new Color(1f, 0.55f, 0.15f));
+        main.gravityModifier = 1.2f;
+        main.simulationSpace = ParticleSystemSimulationSpace.World;
+        var em = sparks.emission;
+        em.rateOverTime = 0f;
+        var shape = sparks.shape;
+        shape.shapeType = ParticleSystemShapeType.Hemisphere;
+        shape.radius = 0.02f;
+        shape.rotation = new Vector3(90f, 0f, 0f);
+        var r = go.GetComponent<ParticleSystemRenderer>();
+        Shader ps = Shader.Find("Universal Render Pipeline/Particles/Unlit");
+        if (ps != null) r.sharedMaterial = new Material(ps);
+        r.renderMode = ParticleSystemRenderMode.Stretch;
+        r.velocityScale = 0.04f;
+        nextSpark = Time.time + Random.Range(1f, 4f);
+    }
+
+    private void Part(PrimitiveType type, Vector3 pos, Vector3 scale, Vector3 euler, Material m)
+    {
+        GameObject g = GameObject.CreatePrimitive(type);
+        Destroy(g.GetComponent<Collider>());
+        g.transform.SetParent(cue, false);
+        g.transform.localPosition = pos;
+        g.transform.localScale = scale;
+        g.transform.localEulerAngles = euler;
+        g.GetComponent<Renderer>().sharedMaterial = m;
+    }
+
+    private void Update()
+    {
+        if (cue == null) return;
+        bool dead = !IsDone;
+        if (cue.gameObject.activeSelf != dead) cue.gameObject.SetActive(dead);
+        if (!dead || Time.time < nextSpark) return;
+        // Lách tách vài tia lửa + tiếng điện rè ngắn: nghe thấy từ phòng bên, nhìn thấy trong bóng tối
+        nextSpark = Time.time + Random.Range(2.5f, 6f);
+        sparks.Emit(Random.Range(6, 14));
+        AudioLibrary.PlayAt("Lights/Spark", cue.position, 0.35f, 9f, ProceduralAudio.Buzz, 0.15f);
     }
 
     private void OnDestroy()

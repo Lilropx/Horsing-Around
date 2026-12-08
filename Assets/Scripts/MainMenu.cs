@@ -14,7 +14,7 @@ public class MainMenu : MonoBehaviour
     [Header("Scenes")]
     [SerializeField] private string playScene = "LevelTest";
     [Tooltip("Để trống hoặc scene chưa có trong Build Settings thì nút Tutorial bị mờ")]
-    [SerializeField] private string tutorialScene = "";
+    [SerializeField] private string tutorialScene = "Tutorial";
 
     [Header("Panels")]
     [SerializeField] private GameObject mainPanel;

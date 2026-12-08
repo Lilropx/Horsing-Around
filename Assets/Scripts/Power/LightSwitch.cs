@@ -63,7 +63,7 @@ public class LightSwitch : Interactable
             case PowerSystem.SwitchResult.NoPower: ScreenOverlay.Instance.Toast("No power... find the fuse box"); break;
             case PowerSystem.SwitchResult.Broken: ScreenOverlay.Instance.Toast("The bulbs in this room are broken"); break;
             case PowerSystem.SwitchResult.DeadBulbs: ScreenOverlay.Instance.Toast("The lights won't come on... reset the fuse box"); break;
-            case PowerSystem.SwitchResult.Locked: ScreenOverlay.Instance.Toast("The switch won't budge. Something is holding it..."); break;
+            case PowerSystem.SwitchResult.Locked: ScreenOverlay.Instance.Toast("The switch won't budge."); break;
         }
     }
 
