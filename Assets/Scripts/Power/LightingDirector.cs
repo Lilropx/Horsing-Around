@@ -103,15 +103,22 @@ public class LightingDirector : MonoBehaviour
         int batteries = PlaceBatteries(gen, Mathf.RoundToInt(Mathf.Lerp(batteryCount.x, batteryCount.y, diff)));
 
         // 4. Mất điện đầu màn (nhiệm vụ thêm ngay để nằm đầu danh sách)
-        StartedInBlackout = !neverBlackout && (forceBlackout || rng.NextDouble() < Mathf.Lerp(blackoutChance.x, blackoutChance.y, diff));
+        bool randomBlackout = !neverBlackout && (forceBlackout || rng.NextDouble() < Mathf.Lerp(blackoutChance.x, blackoutChance.y, diff));
+        LevelPlan.Recipe plan = LevelPlan.Active; // level có công thức: mất điện cả nhà hay không do thiết kế quyết định, không bốc ngẫu nhiên
+        StartedInBlackout = plan != null ? plan.darkness == LevelPlan.Darkness.Blackout : randomBlackout;
         if (StartedInBlackout) OpenPowerQuest(powerQuestTitle);
 
-        Debug.Log($"[LightingDirector] phòng tối {dark}, công tắc {switches}, pin {batteries}, mất điện đầu màn: {StartedInBlackout}", this);
+        // 5. Collider nội thất bám sát hình (sau khi dựng ngăn kéo / cánh tủ, trước khi bake NavMesh)
+        int fitted = FurnitureColliders.Fit(gen);
+
+        Debug.Log($"[LightingDirector] phòng tối {dark}, công tắc {switches}, pin {batteries}, mất điện đầu màn: {StartedInBlackout}, nội thất bám hình: {fitted}", this);
     }
 
     private void OnGenerated(LevelGenerator gen)
     {
-        if (!Application.isPlaying || PowerSystem.Instance == null) return;
+        if (!Application.isPlaying) return;
+        HouseClock.Begin(gen); // đồng hồ ca làm (mọi máy; host tính giờ)
+        if (PowerSystem.Instance == null) return;
 
         if (StartedInBlackout)
         {

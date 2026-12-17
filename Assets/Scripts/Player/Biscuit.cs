@@ -79,6 +79,7 @@ public class BiscuitEater : MonoBehaviour
                 if (p != null) p.gameObject.SetActive(false);
             }
             AudioLibrary.PlayAt("Player/Eat", cam.transform.position, 0.8f, 6f, ProceduralAudio.Knock, 0.15f, 0f);
+            NetSfx.Others("Player/Eat", "Knock", cam.transform.position, 0.8f, 6f, 0.15f); // đồng đội nghe tiếng nhai ở chỗ mình
             Crumbs(cam.transform.position + cam.transform.forward * 0.45f - Vector3.up * 0.12f);
             yield return Move(b.transform, mouth, up, 0.18f);
             yield return new WaitForSeconds(0.28f);

@@ -7,6 +7,7 @@ using UnityEngine;
 public class SqueakyBoard : ChoreTask, IDamageable
 {
     [SerializeField] private Renderer board;
+    private TaskTell tell;
     [SerializeField] private GameObject[] nailHeads;
     [SerializeField] private int hitsNeeded = 3;
     [SerializeField] private float noiseRadius = 9f;
@@ -21,13 +22,19 @@ public class SqueakyBoard : ChoreTask, IDamageable
     {
         base.Start();
         if (nailHeads != null) foreach (GameObject n in nailHeads) if (n != null) n.SetActive(false);
+        // Bụi bốc qua khe ván; dằm gỗ + đinh cong biến mất khi đã đóng đinh xong
+        Transform splinters = transform.Find("Splinters") ?? (board != null ? board.transform.Find("Splinters") : null);
+        Transform oldNail = transform.Find("OldNail");
+        tell = TaskTell.Add(gameObject, TaskTell.Kind.Dust, () => !IsDone, new Bounds(new Vector3(0f, 0.03f, 0f), new Vector3(0.36f, 0.02f, 1.3f)),
+            splinters != null ? splinters.gameObject : null, oldNail != null ? oldNail.gameObject : null);
     }
 
     private void OnTriggerEnter(Collider other)
     {
         if (IsDone || Time.time < nextCreak || other.GetComponentInParent<PlayerMotor>() == null) return;
         nextCreak = Time.time + 0.8f;
-        AudioLibrary.PlayAt("Chores/Creak", transform.position, 0.9f, 14f, ProceduralAudio.Creak, 0.15f);
+        NetSfx.Shared("Chores/Creak", "Creak", transform.position, 0.9f, 14f, 0.15f);
+        tell?.Burst(14); // giẫm lên: bụi phụt qua khe
         NoiseSystem.Emit(transform.position, noiseRadius, NoiseType.Impact, gameObject); // client: tự chuyển cho host
         if (!warned)
         {
@@ -39,7 +46,7 @@ public class SqueakyBoard : ChoreTask, IDamageable
     public void TakeDamage(float amount, Vector3 point, Vector3 direction)
     {
         if (IsDone) return;
-        PlayerSfx.Play(PlayerSfx.HammerHit, point, 0.9f, 14f, 0.1f);
+        NetSfx.Player(PlayerSfx.HammerHit, point, 0.9f, 14f, 0.1f);
         Advance(); // online: host quyết (client nhận lại State qua Op.ChoreState)
     }
 

@@ -163,6 +163,52 @@ public static class ProceduralAudio
     public static AudioClip Slam() => Make("Slam", 0.7f, t =>
         (Mathf.Sin(2f * Mathf.PI * 60f * t) * 0.8f + Noise() * 0.5f) * Mathf.Exp(-t * 12f));
 
+    /// <summary>Chân côn trùng lạch xạch (lặp được): chuỗi tiếng tách khô ngẫu nhiên.</summary>
+    public static AudioClip Skitter()
+    {
+        var rng = new System.Random(77);
+        var ticks = new float[64];
+        for (int i = 0; i < ticks.Length; i++) ticks[i] = (float)rng.NextDouble();
+        return Make("Skitter", 1f, t =>
+        {
+            float s = 0f;
+            foreach (float k in ticks)
+            {
+                float d = t - k;
+                if (d >= 0f && d < 0.012f) s += Noise() * Mathf.Exp(-d * 500f) * 0.5f;
+            }
+            return s;
+        });
+    }
+
+    /// <summary>Cánh côn trùng vo ve (lặp được).</summary>
+    public static AudioClip WingBuzz() => Make("WingBuzz", 1f, t =>
+    {
+        float f = 110f;
+        float saw = 2f * (t * f - Mathf.Floor(t * f + 0.5f));
+        return (saw * 0.22f + Noise() * 0.08f) * (0.75f + 0.25f * Mathf.Sin(2f * Mathf.PI * 9f * t));
+    });
+
+    /// <summary>Bình xịt xì xì (lặp được).</summary>
+    public static AudioClip SprayHiss() => Make("SprayHiss", 1f, t => Noise() * 0.35f * (0.9f + 0.1f * Mathf.Sin(2f * Mathf.PI * 13f * t)));
+
+    /// <summary>Tiếng rít xì (gián nổi điên).</summary>
+    public static AudioClip Hiss() => Make("Hiss", 1.1f, t =>
+    {
+        float env = Mathf.Min(1f, t * 20f) * Mathf.Exp(-t * 2.2f);
+        float n = Noise();
+        float chatter = 0.6f + 0.4f * Mathf.Sign(Mathf.Sin(2f * Mathf.PI * 38f * t));
+        return n * env * chatter * 0.7f;
+    });
+
+    /// <summary>Cắn rắc (hàm côn trùng).</summary>
+    public static AudioClip Crunch() => Make("Crunch", 0.45f, t =>
+    {
+        float a = Noise() * Mathf.Exp(-t * 30f);
+        float b = t > 0.12f ? Noise() * Mathf.Exp(-(t - 0.12f) * 35f) * 0.8f : 0f;
+        return (a + b + Mathf.Sin(2f * Mathf.PI * 90f * t) * Mathf.Exp(-t * 20f) * 0.4f) * 0.9f;
+    });
+
     /// <summary>Tiếng gầm gừ / thở khò khè (cao độ khác nhau theo loại quái).</summary>
     public static AudioClip Growl(float pitch = 1f) => Make("Growl", 1.6f, t =>
     {

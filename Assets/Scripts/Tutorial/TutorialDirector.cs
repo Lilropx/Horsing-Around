@@ -7,8 +7,8 @@ using UnityEngine;
 /// Level hướng dẫn (scene Tutorial, dựng bằng Tools > Horsing Around > Build Tutorial Scene).
 /// Chạy các bước TUẦN TỰ, mỗi bước là 1 nhiệm vụ trên QuestLog; làm trước bước nào cũng được tính.
 ///   Đi tới hành lang -> nhặt cây lau -> lau vết bẩn ướt (vết khô không lau được) -> bật đèn pin
-///   -> đóng ván cửa sổ -> lắp tấm tường + đóng đinh -> đập tường nứt -> đẩy / kéo cửa -> trốn vào tủ
-///   -> về sảnh, ra bằng cửa chính (vào game thật).
+///   -> đóng ván cửa sổ -> lắp tấm tường + đóng đinh -> đập tường nứt -> đóng đinh ván kêu -> thay bóng đèn cháy
+///   -> sơn mảng tường bong -> trốn vào tủ -> mang túi rác về thùng ở sảnh -> ra bằng cửa chính (vào game thật).
 /// Không có quái, không mất điện. Biển hướng dẫn (giấy vàng) dán trên tường ở từng khu.
 /// </summary>
 public class TutorialDirector : MonoBehaviour
@@ -27,6 +27,11 @@ public class TutorialDirector : MonoBehaviour
     [SerializeField] private BreakableWall breakableWall;
     [SerializeField] private DragDoor door;
     [SerializeField] private Transform roomsRoot;
+    [Header("Việc vặt: ván kêu, sơn tường, bóng đèn, rác")]
+    [SerializeField] private SqueakyBoard squeakyBoard;
+    [SerializeField] private PaintPatch paintPatch;
+    [SerializeField] private BulbSocket bulbSocket;
+    [SerializeField] private TrashBin trashBin;
 
     private class Step
     {
@@ -46,11 +51,21 @@ public class TutorialDirector : MonoBehaviour
     private Flashlight flashlight;
     private bool flashOnce;
 
+    public int CompletedSteps => Mathf.Clamp(current, 0, steps.Count);
     public bool AllDone => current >= steps.Count - 1;
 
     private void Awake()
     {
         Instance = this;
+        gameObject.AddComponent<TutorialFieldManual>();
+        if (roomsRoot != null)
+            foreach (Transform note in roomsRoot)
+                if (note.name == "TutorialNote" && note.Find("Paper") is Transform paper)
+                {
+                    paper.gameObject.layer = LayerMask.NameToLayer("Interactable");
+                    paper.gameObject.AddComponent<BoxCollider>();
+                    paper.gameObject.AddComponent<FieldManualNote>();
+                }
         ReconnectDoorways();
     }
 
@@ -106,7 +121,17 @@ public class TutorialDirector : MonoBehaviour
         steps.Add(new Step { id = "t_window", title = "Fix the boarded window", hint = "HAMMER the 3 planks off, then hold the GLASS PANE and press E on the window", done = () => windowDone });
         steps.Add(new Step { id = "t_panel", title = "Patch the wall hole", hint = "Hold the DRYWALL panel, aim at the hole, LMB. Then HAMMER the 4 nails", done = () => slotDone });
         steps.Add(new Step { id = "t_wall", title = "Smash the cracked wall", hint = "Use the SLEDGEHAMMER on the wall with the red X", done = () => wallDone });
+        if (squeakyBoard != null)
+            steps.Add(new Step { id = "t_board", title = "Nail down the SQUEAKY BOARD", hint = "Split board with dust puffing out = it CREAKS when stepped on (monsters hear it). HAMMER it 3 times", done = () => squeakyBoard.IsDone });
+        // Bóng đèn trước: phòng ngủ sáng lên rồi mới thấy mảng tường cần sơn
+        if (bulbSocket != null)
+            steps.Add(new Step { id = "t_bulb", title = "Replace the DEAD BULB", hint = "Dark lamp with sparks = dead bulb. Hold a LIGHT BULB, look up at it and press E", done = () => bulbSocket.IsDone });
+        if (paintPatch != null)
+            steps.Add(new Step { id = "t_paint", title = "Repaint the PEELING WALL", hint = "Bricks showing, paint flakes falling. Hold the PAINT ROLLER and hold LMB on it until it looks fresh", done = () => paintPatch.IsDone });
         steps.Add(new Step { id = "t_hide", title = "Hide in the wardrobe [E]", hint = "Press E on the wardrobe, E again to climb out", done = () => hid });
+        if (trashBin != null)
+            steps.Add(new Step { id = "t_trash", title = "Haul the TRASH to the bin", hint = "Follow the flies to the TRASH BAGS, carry them to the green bin in the foyer and drop them in", target = trashBin.Steps,
+                progress = () => trashBin.State, done = () => trashBin.IsDone });
         steps.Add(new Step { id = "t_leave", title = "Leave by the FRONT DOOR", hint = "Go back to the foyer and press E on the front door", done = () => leaving });
 
         // Chỗ NPC hướng dẫn chỉ cho từng bước
@@ -120,6 +145,10 @@ public class TutorialDirector : MonoBehaviour
             "t_window" => window != null ? window.transform : null,
             "t_panel" => wallSlot != null ? wallSlot.transform : null,
             "t_wall" => breakableWall != null ? breakableWall.transform : null,
+            "t_board" => squeakyBoard != null ? squeakyBoard.transform : null,
+            "t_paint" => paintPatch != null ? paintPatch.transform : null,
+            "t_bulb" => bulbSocket != null ? bulbSocket.transform : null,
+            "t_trash" => FindItem(TrashBin.BagId),
             "t_hide" => Find<HidingSpot>(),
             "t_leave" => Find<ExitDoor>(),
             _ => null,

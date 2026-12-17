@@ -22,6 +22,7 @@ public class PaintPatch : ChoreTask
     {
         base.Start();
         if (patch != null && patch.sharedMaterial != null) start = patch.sharedMaterial.GetColor("_BaseColor");
+        TaskTell.Add(gameObject, TaskTell.Kind.Flakes, () => !IsDone, new Bounds(Vector3.zero, new Vector3(1.0f, 0.75f, 0.01f))); // vảy sơn rơi
     }
 
     public override string OnLook()

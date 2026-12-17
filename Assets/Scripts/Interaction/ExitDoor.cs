@@ -31,13 +31,13 @@ public class ExitDoor : Interactable
         if (Flow == null) return;
         if (Flow.CanLeave)
         {
-            AudioLibrary.PlayAt("Doors/Creak", transform.position, 0.8f, 15f, ProceduralAudio.Creak);
+            NetSfx.Shared("Doors/Creak", "Creak", transform.position, 0.8f, 15f);
             if (NetWorld.Active) NetWorld.RequestWin(); // online: host kiểm tra rồi cả phòng cùng thắng
             else Flow.Win();
         }
         else
         {
-            AudioLibrary.PlayAt("Doors/Locked", transform.position, 0.8f, 12f, ProceduralAudio.Knock);
+            NetSfx.Shared("Doors/Locked", "Knock", transform.position, 0.8f, 12f);
             ScreenOverlay.Instance.Toast("The job isn't finished yet", 2.5f);
         }
     }

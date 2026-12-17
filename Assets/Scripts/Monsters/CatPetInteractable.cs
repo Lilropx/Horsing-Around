@@ -20,6 +20,9 @@ public class CatPetInteractable : Interactable
         if (cat == null) return;
         // Mèo đang ngủ ở phòng neo: vuốt ve thì đánh thức luôn
         if (cat.TryGetComponent(out MonsterAnchor anchor) && anchor.IsDormant) anchor.Wake("được vuốt ve");
+        // Online: mèo đang bám người khác thì quay sang người vừa vuốt (không thì vuốt quá đà lại đè nhầm người kia)
+        PlayerTarget me = PlayerTarget.LocalTarget;
+        if (me != null && !cat.IsKneading) cat.SetTarget(me);
         cat.Pet();
     }
 }

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections;
 using System.Collections.Generic;
 using Unity.Collections;
@@ -26,11 +26,15 @@ public class NetWorld : MonoBehaviour
         Flicker, Bulb, Battery, PickReq, Held, Drop, Poses, ItemGone, SpawnDirt, Win, WinReq, Noise, Blood,
         LobbyState, LobbySelect, Contract, ChoreReq, ChoreState, Storage,
         ShopBuy, Repel, ItemUse, ItemFx,
+        Sfx, RadioReq, RadioState, // tiếng do người chơi gây ra (NetSfx), radio xe tải (LobbyRadio)
+        Clock, Unhide,             // đồng hồ ca làm (HouseClock), quái nhớ tủ lôi người chơi ra (ClosetSearch)
     }
 
     public static NetWorld Instance { get; private set; }
     /// <summary>Đang áp dụng sự kiện từ host (không gửi ngược, không chuyển tiếp tiếng ồn).</summary>
     public static bool Replaying { get; private set; }
+    /// <summary>Host đang xử lý yêu cầu của 1 client (code gameplay chạy thay client): NetSfx im, client đã tự gửi tiếng.</summary>
+    public static bool HandlingRequest { get; private set; }
 
     private static NetworkManager NM => NetworkManager.Singleton;
     public static bool Online => NetSession.InSession && NM != null && NM.IsListening;
@@ -275,7 +279,7 @@ public class NetWorld : MonoBehaviour
             r.ReadValueSafe(out int seed);
             r.ReadValueSafe(out float diff);
             r.ReadValueSafe(out int level);
-            GameSession.JobLevel = Mathf.Max(1, level);
+            GameSession.ApplyNetLevel(Mathf.Max(1, level));
             NetSession.ApplyHouseFromHost(seed, diff);
             DriveCutscene.Begin(seed, diff, NetSession.LevelSceneName); // phim xe chạy tới căn nhà trong lúc nạp
             return;
@@ -284,7 +288,7 @@ public class NetWorld : MonoBehaviour
         if (!host && op != Op.Snapshot && !snapshotReceived && clientHelloSent) return;
         try
         {
-            if (host) HostReceive(sender, op, ref r);
+            if (host) { HandlingRequest = true; try { HostReceive(sender, op, ref r); } finally { HandlingRequest = false; } }
             else Replay(ClientReceive(op, r));
         }
         catch (Exception e) { Debug.LogWarning($"[NetWorld] {op} từ {sender}: {e.Message}"); }
@@ -672,6 +676,82 @@ public class NetWorld : MonoBehaviour
         NM.CustomMessagingManager.SendNamedMessage(Msg, client, w);
     }
 
+    // ---------- Tiếng do người chơi gây ra (NetSfx) + radio xe tải
+
+    /// <summary>Gửi 1 tiếng cho các máy khác. Client -> host (host phát + chuyển tiếp); host -> mọi client. Tiếng mất gói thì thôi (Unreliable).</summary>
+    public static void SendSfx(string folder, string proc, Vector3 pos, float vol, float dist, float pitch, float spatial)
+    {
+        if (!Active || string.IsNullOrEmpty(folder)) return;
+        using var w = Begin(Op.Sfx, 96);
+        WriteSfx(w, folder, proc, pos, vol, dist, pitch, spatial);
+        if (IsHost) Instance.ToClients(w, NoHolder, NetworkDelivery.Unreliable);
+        else ToHost(w, NetworkDelivery.Unreliable);
+    }
+
+    private static void WriteSfx(FastBufferWriter w, string folder, string proc, Vector3 pos, float vol, float dist, float pitch, float spatial)
+    {
+        w.WriteValueSafe(folder);
+        w.WriteValueSafe(proc ?? "");
+        w.WriteValueSafe(pos);
+        w.WriteValueSafe(vol);
+        w.WriteValueSafe(dist);
+        w.WriteValueSafe(pitch);
+        w.WriteValueSafe(spatial);
+    }
+
+    private static void ReadSfx(ref FastBufferReader r, out string folder, out string proc, out Vector3 pos, out float vol, out float dist, out float pitch, out float spatial)
+    {
+        r.ReadValueSafe(out folder);
+        r.ReadValueSafe(out proc);
+        r.ReadValueSafe(out pos);
+        r.ReadValueSafe(out vol);
+        r.ReadValueSafe(out dist);
+        r.ReadValueSafe(out pitch);
+        r.ReadValueSafe(out spatial);
+        if (proc.Length == 0) proc = null;
+    }
+
+    /// <summary>Client bấm radio (0 = phát / tạm dừng, 1 = bài sau, -1 = bài trước): nhờ host làm.</summary>
+    public static void RequestRadio(int action)
+    {
+        if (!IsClient) return;
+        using var w = Begin(Op.RadioReq);
+        w.WriteValueSafe(action);
+        ToHost(w);
+    }
+
+    /// <summary>Host: trạng thái radio (bài, tạm dừng, đang ở giây thứ mấy) cho 1 client hoặc mọi client.</summary>
+    public static void SendRadioState(int index, bool paused, float time, ulong toClient = NoHolder)
+    {
+        if (!Active || !IsHost) return;
+        using var w = Begin(Op.RadioState);
+        w.WriteValueSafe(index);
+        w.WriteValueSafe(paused);
+        w.WriteValueSafe(time);
+        if (toClient == NoHolder) Instance.ToClients(w);
+        else NM.CustomMessagingManager.SendNamedMessage(Msg, toClient, w);
+    }
+
+    /// <summary>Host: đồng hồ ca làm (còn bao nhiêu giây, giai đoạn, số phòng đã tắt đèn) cho mọi client hoặc 1 client.</summary>
+    public static void SendClock(float remaining, byte phase, int dimmed, ulong toClient = NoHolder)
+    {
+        if (!Active || !IsHost) return;
+        using var w = Begin(Op.Clock);
+        w.WriteValueSafe(remaining);
+        w.WriteValueSafe(phase);
+        w.WriteValueSafe(dimmed);
+        if (toClient == NoHolder) Instance.ToClients(w);
+        else NM.CustomMessagingManager.SendNamedMessage(Msg, toClient, w);
+    }
+
+    /// <summary>Host: quái giật cửa cái tủ client này đang trốn -> client tự bước ra.</summary>
+    public static void SendUnhide(ulong client)
+    {
+        if (!Active || !IsHost) return;
+        using var w = Begin(Op.Unhide);
+        NM.CustomMessagingManager.SendNamedMessage(Msg, client, w);
+    }
+
     public static void RequestLobbySelect(int index)
     {
         if (!IsClient) return;
@@ -763,6 +843,8 @@ public class NetWorld : MonoBehaviour
             case Op.Hello:
                 SendSnapshot(sender);
                 if (LobbyDirector.Instance != null) SendLobbyState(sender);
+                LobbyRadio.Instance?.SendStateTo(sender);
+                HouseClock.Instance?.SendTo(sender);
                 readyClients.Add(sender);
                 break;
 
@@ -957,6 +1039,23 @@ public class NetWorld : MonoBehaviour
                 w.WriteValueSafe(kind);
                 w.WriteValueSafe(pos);
                 ToClients(w, sender);
+                break;
+            }
+
+            case Op.Sfx:
+            {
+                ReadSfx(ref r, out string folder, out string proc, out Vector3 pos, out float vol, out float dist, out float pitch, out float spatial);
+                NetSfx.FromNet(folder, proc, pos, vol, dist, pitch, spatial);
+                using var w = Begin(Op.Sfx, 96);
+                WriteSfx(w, folder, proc, pos, vol, dist, pitch, spatial);
+                ToClients(w, sender, NetworkDelivery.Unreliable);
+                break;
+            }
+
+            case Op.RadioReq:
+            {
+                r.ReadValueSafe(out int action);
+                LobbyRadio.Instance?.HostAction(action);
                 break;
             }
 
@@ -1396,6 +1495,31 @@ public class NetWorld : MonoBehaviour
                 r.ReadValueSafe(out byte kind);
                 r.ReadValueSafe(out Vector3 pos);
                 return () => ShopFx.Play((ShopFx.Kind)kind, pos);
+            }
+
+            case Op.Sfx:
+            {
+                ReadSfx(ref r, out string folder, out string proc, out Vector3 pos, out float vol, out float dist, out float pitch, out float spatial);
+                return () => NetSfx.FromNet(folder, proc, pos, vol, dist, pitch, spatial);
+            }
+
+            case Op.Clock:
+            {
+                r.ReadValueSafe(out float remaining);
+                r.ReadValueSafe(out byte phase);
+                r.ReadValueSafe(out int dimmed);
+                return () => HouseClock.Instance?.ApplyNet(remaining, phase, dimmed);
+            }
+
+            case Op.Unhide:
+                return () => PlayerHiding.Local?.ForceOut();
+
+            case Op.RadioState:
+            {
+                r.ReadValueSafe(out int index);
+                r.ReadValueSafe(out bool paused);
+                r.ReadValueSafe(out float time);
+                return () => LobbyRadio.Instance?.ApplyNet(index, paused, time);
             }
 
             case Op.LobbyState:

@@ -1,4 +1,4 @@
-using System.Collections;
+﻿using System.Collections;
 using UnityEngine;
 using UnityEngine.Events;
 
@@ -71,6 +71,26 @@ public class HidingSpot : Interactable
             float k = t < doorSwingTime ? t / doorSwingTime : 1f - (t - doorSwingTime) / doorSwingTime;
             k = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(k));
             SetDoors(k);
+            yield return null;
+        }
+        SetDoors(0f);
+        doorRoutine = null;
+    }
+
+    /// <summary>Cửa tủ rung bần bật (bị cào từ bên ngoài / bị giật). strength 0..1.</summary>
+    public void Rattle(float strength)
+    {
+        if (doors.Length == 0 || doorRoutine != null) return;
+        doorRoutine = StartCoroutine(RattleRoutine(Mathf.Clamp01(strength)));
+    }
+
+    private IEnumerator RattleRoutine(float strength)
+    {
+        float t = 0f, total = 0.35f + 0.25f * strength;
+        while (t < total)
+        {
+            t += Time.deltaTime;
+            SetDoors(Random.Range(0f, 0.06f * strength) * (1f - t / total));
             yield return null;
         }
         SetDoors(0f);

@@ -36,6 +36,7 @@ public static class ShopItemBuilder
         log.Add(HolyWater());
         log.Add(Crucifix());
         log.Add(AirHorn());
+        log.Add(BugSpray());
         AssetDatabase.SaveAssets();
         return string.Join("\n", log);
     }
@@ -163,6 +164,18 @@ public static class ShopItemBuilder
         Box(root, new Vector3(0f, 0.08f, 0.03f), new Vector3(0.065f, 0.17f, 0.13f));
         root.AddComponent<AirHorn>();
         return Save(root, "AirHorn");
+    }
+
+    private static string BugSpray()
+    {
+        GameObject root = Root("BugSpray", "KILL-IT Bug Spray", "bug_spray", 0.4f, new Vector3(0.05f, -0.04f, 0.08f), Vector3.zero);
+        Part(root, PrimitiveType.Cylinder, "Can", new Vector3(0f, 0.09f, 0f), new Vector3(0.055f, 0.09f, 0.055f), Vector3.zero, Mat("BS_Can", new Color(0.15f, 0.65f, 0.2f), 0.6f, 0.4f));
+        Part(root, PrimitiveType.Cylinder, "Label", new Vector3(0f, 0.09f, 0f), new Vector3(0.057f, 0.04f, 0.057f), Vector3.zero, Mat("BS_Label", new Color(0.95f, 0.85f, 0.1f), 0.3f));
+        Part(root, PrimitiveType.Sphere, "Shoulder", new Vector3(0f, 0.18f, 0f), new Vector3(0.055f, 0.025f, 0.055f), Vector3.zero, Mat("BS_Metal", new Color(0.75f, 0.75f, 0.78f), 0.8f, 0.9f));
+        Part(root, PrimitiveType.Cube, "Nozzle", new Vector3(0f, 0.2f, 0.012f), new Vector3(0.02f, 0.02f, 0.03f), Vector3.zero, Mat("BS_Cap", new Color(0.9f, 0.15f, 0.1f), 0.4f));
+        Box(root, new Vector3(0f, 0.1f, 0f), new Vector3(0.06f, 0.21f, 0.06f));
+        root.AddComponent<BugSpray>();
+        return Save(root, "BugSpray");
     }
 
     // ================================================================ Tiện ích

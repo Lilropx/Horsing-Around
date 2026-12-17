@@ -97,9 +97,20 @@ public static class UIFactory
         get
         {
             if (cachedFont != null) return cachedFont;
-            foreach (TMP_Text t in UnityEngine.Object.FindObjectsByType<TMP_Text>(FindObjectsSortMode.None))
-                if (t.font != null) return cachedFont = t.font;
-            return TMP_Settings.defaultFontAsset;
+            // Lấy font DÙNG NHIỀU NHẤT trong scene (bỏ qua font mặc định TMP). Trước đây lấy chữ đầu tiên tìm được
+            // (thứ tự ngẫu nhiên) -> mỗi lần chạy UI dựng bằng code ra một font khác (ROGENZ hoặc LiberationSans).
+            var counts = new System.Collections.Generic.Dictionary<TMP_FontAsset, int>();
+            TMP_FontAsset fallback = TMP_Settings.defaultFontAsset, best = null;
+            int bestCount = 0;
+            foreach (TMP_Text t in UnityEngine.Object.FindObjectsByType<TMP_Text>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            {
+                if (t.font == null || t.font == fallback) continue;
+                counts.TryGetValue(t.font, out int n);
+                counts[t.font] = ++n;
+                if (n > bestCount) { bestCount = n; best = t.font; }
+            }
+            if (best != null) return cachedFont = best;
+            return fallback;
         }
     }
 

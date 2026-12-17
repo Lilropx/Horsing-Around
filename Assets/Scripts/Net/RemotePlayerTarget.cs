@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using Unity.Collections;
 using UnityEngine;
@@ -30,6 +30,7 @@ public class RemotePlayerTarget : PlayerTarget
     public override Vector3 EyePosition => avatar.EyePosition;
     public override Vector3 ViewForward => avatar.ViewForward;
     public override float Sanity01 => avatar.Sanity01;
+    public override bool IsCrouching => avatar.IsCrouching;
 
     public override void Damage(float amount, string cause, MonsterBase killer)
     {

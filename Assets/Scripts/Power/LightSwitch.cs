@@ -52,7 +52,7 @@ public class LightSwitch : Interactable
         if (p == null || room == null) return;
 
         PowerSystem.SwitchResult result = p.ToggleSwitch(room);
-        PlayerSfx.Play(PlayerSfx.LightSwitch, transform.position, 0.7f, 10f, 0.05f);
+        NetSfx.Player(PlayerSfx.LightSwitch, transform.position, 0.7f, 10f, 0.05f);
         // Online (client): đã bật/tắt thử ở máy mình, nhờ host làm thật (trạng thái điện của host ghi đè)
         if (result != PowerSystem.SwitchResult.Broken && result != PowerSystem.SwitchResult.Locked) NetWorld.RequestSwitch(room);
         NoiseSystem.Emit(transform.position, clickNoiseRadius, NoiseType.Tool, gameObject);

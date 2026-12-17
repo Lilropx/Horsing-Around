@@ -25,7 +25,14 @@ public class BulbSocket : ChoreTask
     {
         base.Start();
         PowerSystem ps = PowerSystem.Instance;
-        if (ps == null || lamp == null) return;
+        if (lamp == null) return;
+        if (ps == null)
+        {
+            // Không có hệ thống điện (scene Tutorial): tự tắt đèn này, thay bóng xong tự bật lại
+            lamp.enabled = false;
+            BuildDeadBulbCue();
+            return;
+        }
         LevelGenerator gen = FindFirstObjectByType<LevelGenerator>();
         if (gen != null) ps.Prepare(gen);
         ps.BreakBulb(lamp);
@@ -140,6 +147,7 @@ public class BulbSocket : ChoreTask
     protected override void OnCompleted()
     {
         PowerSystem.Instance?.FixBulb(lamp);
+        if (PowerSystem.Instance == null && lamp != null) lamp.enabled = true;
         PlayerSfx.Play(PlayerSfx.LightSwitch, transform.position, 0.8f, 8f);
         ScreenOverlay.Instance?.Toast("Let there be light!", 2f);
     }

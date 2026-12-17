@@ -94,6 +94,19 @@ public class NetSession : MonoBehaviour
         StatusChanged?.Invoke(s);
     }
 
+    /// <summary>Cài đặt > AUDIO > DEVICES: bật dịch vụ + Vivox (không vào phòng) để liệt kê micro / loa. Không có mạng thì thôi.</summary>
+    public static async Task PrepareVoiceDevicesAsync()
+    {
+        try
+        {
+            NetSession s = Ensure();
+            await EnsureServicesAsync();
+            ProximityVoice v = s.GetComponent<ProximityVoice>();
+            if (v != null) await v.InitDevicesAsync();
+        }
+        catch (System.Exception e) { Debug.Log("[NetSession] Voice devices unavailable (offline?): " + e.Message); }
+    }
+
     /// <summary>UGS + đăng nhập ẩn danh. Mỗi tiến trình 1 profile riêng để 2 bản game trên cùng máy không trùng tài khoản.</summary>
     private static async Task EnsureServicesAsync()
     {
@@ -255,7 +268,7 @@ public class NetSession : MonoBehaviour
             float d = 0.3f;
             if (session.Properties.TryGetValue(DiffKey, out SessionProperty dp))
                 float.TryParse(dp.Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out d);
-            if (session.Properties.TryGetValue(LevelKey, out SessionProperty lp) && int.TryParse(lp.Value, out int lv)) GameSession.JobLevel = lv;
+            if (session.Properties.TryGetValue(LevelKey, out SessionProperty lp) && int.TryParse(lp.Value, out int lv)) GameSession.ApplyNetLevel(lv);
             ApplyHouse(s, d);
         }
     }
@@ -421,9 +434,9 @@ public class NetSession : MonoBehaviour
     {
         if (!IsHost || NetworkManager.Singleton == null) return;
         ApplyHouse(seed, difficulty);
-        GameSession.JobLevel = Mathf.Max(1, level);
+        GameSession.ApplyNetLevel(Mathf.Max(1, level)); // JobLevel + level cốt truyện (LevelPlan)
         Instance.SaveHouseProperties(seed, difficulty);
-        NetWorld.BroadcastContract(seed, difficulty, GameSession.JobLevel);
+        NetWorld.BroadcastContract(seed, difficulty, GameSession.NetLevelPacked);
         DriveCutscene.Begin(seed, difficulty, LevelScene); // client bắt đầu chiếu khi nhận hợp đồng
         Ensure().StartCoroutine(LoadLevelSoon());
     }
@@ -466,7 +479,7 @@ public class NetSession : MonoBehaviour
             if (h == null) return;
             h.SetProperty(SeedKey, new SessionProperty(seed.ToString()));
             h.SetProperty(DiffKey, new SessionProperty(difficulty.ToString(System.Globalization.CultureInfo.InvariantCulture)));
-            h.SetProperty(LevelKey, new SessionProperty(GameSession.JobLevel.ToString()));
+            h.SetProperty(LevelKey, new SessionProperty(GameSession.NetLevelPacked.ToString()));
             await h.SavePropertiesAsync();
         }
         catch (Exception e) { Debug.LogWarning("[NetSession] Lưu nhà vào phòng: " + e.Message); }

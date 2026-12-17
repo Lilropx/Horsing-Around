@@ -21,8 +21,14 @@ public class PickableItem : Interactable
     private Rigidbody body;
 
     /// <summary>Rơi khỏi bản đồ (lọt sàn / bị đẩy văng xuyên tường) thì đưa về cạnh người chơi.</summary>
+    private float nextImpactCheck;
+
     private void FixedUpdate()
     {
+        // Ném trúng quái (host / chơi đơn): gây đòn + choáng (MonsterHits)
+        if (body == null) body = GetComponent<Rigidbody>();
+        if (body != null) nextImpactCheck = MonsterHits.CheckImpact(body, nextImpactCheck); // tự thoát sớm khi bay chậm < 4 m/s
+
         if (transform.position.y > -20f) return;
         if (body == null) body = GetComponent<Rigidbody>();
         if (body == null || body.isKinematic) return;
@@ -31,6 +37,11 @@ public class PickableItem : Interactable
         body.linearVelocity = Vector3.zero;
         body.angularVelocity = Vector3.zero;
         body.position = p.transform.position + p.transform.forward * 0.8f + Vector3.up * 1.2f;
+    }
+
+    private void Start()
+    {
+        if (itemId == TrashBin.BagId) TaskTell.Add(gameObject, TaskTell.Kind.Flies, () => this != null); // ruồi bay quanh túi rác
     }
 
     private void Awake()

@@ -1,4 +1,4 @@
-using System.Collections;
+﻿using System.Collections;
 using UnityEngine;
 using UnityEngine.Events;
 
@@ -109,12 +109,44 @@ public class ShadeMonster : MonsterBase
         base.Init(levelGenerator, playerTransform);
     }
 
+    /// <summary>Thời gian ân hạn đầu màn (LevelPlan: căn nhà dạy bóng tối cho lâu hơn). Gọi trước khi Shade thức.</summary>
+    public void SetStartGrace(float seconds) => startGrace = Mathf.Max(0f, seconds);
+
     public override void OnDormant() => SetVisible(false); // Shade ngủ = vô hình
 
     /// <summary>Phòng an toàn luôn sáng: Shade không săn được trong đó.</summary>
-    protected override bool RespectsSafeRoom => true;
+    protected override bool RespectsSafeRoom => !relentless;
+
+    // ================================================================ Hết giờ ca làm (HouseClock): cả nhà tối, Shade săn không ngừng
+
+    private bool relentless;
+    /// <summary>Đang săn không ngừng (nhà đã tắt hết đèn).</summary>
+    public bool IsRelentless => relentless;
+
+    /// <summary>
+    /// Host: nhà tắt hết đèn. Shade thức (kể cả đang ngủ ở neo), hiện hình săn ngay; phòng an toàn không chặn,
+    /// reset cầu dao không xua được, bị đèn pin đuổi thì quay lại nhanh hơn.
+    /// </summary>
+    public void Unleash()
+    {
+        relentless = true;
+        if (TryGetComponent(out MonsterAnchor anchor) && anchor.IsDormant) anchor.Wake("hết giờ ca làm");
+        enabled = true;
+        graceTimer = 0f;
+        darkTimer = 0f;
+        unleashPending = true;
+    }
+
+    private bool unleashPending;
+    private float windupTimer;
+    private const float RelentlessWindup = 2.5f;
+    /// <summary>Nhà tối hẳn: hiện hình xa hơn bình thường (m) để thành một cuộc rượt đuổi, không phải bắt ngay.</summary>
+    private const float RelentlessAppearMin = 14f, RelentlessAppearMax = 24f;
 
     public override float ThreatLevel => phase == Phase.Hunt ? 1f : phase == Phase.Extinguish ? 0.55f : 0f;
+
+    /// <summary>Bóng tối: búa / đồ ném xuyên qua, chỉ ánh sáng mới có tác dụng.</summary>
+    public override bool CanBeHit => false;
 
     /// <summary>Model gốc (ShadeHallucinations nhân bản làm bóng ma giả).</summary>
     public Transform ModelTemplate => model;
@@ -135,18 +167,37 @@ public class ShadeMonster : MonsterBase
     {
         base.Start();
 
-        power = PowerSystem.Instance;
-        if (power != null) power.PowerRestored += OnPowerRestored;
+        HookPower();
 
         graceTimer = startGrace;
         SetVisible(false);
         EnterPhase(Phase.Dormant);
     }
 
+    // Đăng ký theo OnEnable/OnDisable (không chỉ ở Start): Shade bị tắt rồi bật lại (cảnh chết online, MonsterAnchor)
+    // vẫn tan biến khi reset cầu dao.
+    private bool powerHooked;
+
+    private void HookPower()
+    {
+        if (powerHooked) return;
+        if (power == null) power = PowerSystem.Instance;
+        if (power == null) return;
+        power.PowerRestored += OnPowerRestored;
+        powerHooked = true;
+    }
+
+    protected override void OnEnable()
+    {
+        base.OnEnable();
+        HookPower();
+    }
+
     protected override void OnDisable()
     {
         base.OnDisable();
-        if (power != null) power.PowerRestored -= OnPowerRestored;
+        if (power != null && powerHooked) power.PowerRestored -= OnPowerRestored;
+        powerHooked = false;
         if (power != null && phase == Phase.Hunt) power.SwitchesLocked = false;
     }
 
@@ -159,6 +210,11 @@ public class ShadeMonster : MonsterBase
         }
 
         float dt = Time.deltaTime;
+        if (unleashPending && player != null)
+        {
+            unleashPending = false;
+            if (phase != Phase.Hunt) { StopAllCoroutines(); killingLight = false; Manifest(); }
+        }
         switch (phase)
         {
             case Phase.Dormant: UpdateDormant(dt); break;
@@ -309,6 +365,7 @@ public class ShadeMonster : MonsterBase
             graceTimer -= dt;
             return;
         }
+        if (relentless) { Manifest(); return; } // nhà tối hẳn: không cần đếm bóng tối
 
         if (TargetHidden) return; // trốn trong tủ: nó không lần ra được, đồng hồ đứng yên
 
@@ -395,6 +452,16 @@ public class ShadeMonster : MonsterBase
             return;
         }
 
+        // Vừa hiện hình (nhà tối hẳn): đứng yên nhìn người chơi, gào, chưa đuổi
+        if (windupTimer > 0f)
+        {
+            windupTimer -= dt;
+            Stop();
+            if (player != null) FaceTowards(player.position, 540f);
+            if (windupTimer <= 0f) repathTimer = 0f;
+            return;
+        }
+
         // Người chơi trốn trong tủ: nó tới lục quanh tủ một lúc rồi bỏ đi
         if (TargetHidden)
         {
@@ -428,7 +495,7 @@ public class ShadeMonster : MonsterBase
         }
         if (killingLight) return;
 
-        if (DistanceToPlayer <= killDistance)
+        if (DistanceToPlayer <= killDistance && ClearPathToTarget(1.2f)) // không bắt xuyên tường
         {
             Play("Appear", appearClip);
             onKill.Invoke();
@@ -463,6 +530,9 @@ public class ShadeMonster : MonsterBase
         exposure = 0f;
         repathTimer = 0f;
         EnterPhase(Phase.Hunt);
+        // Nhà tối hẳn: hiện hình ở xa, đứng gào báo hiệu rồi mới đuổi (người chơi kịp chạy / rọi đèn)
+        windupTimer = relentless ? RelentlessWindup : 0f;
+        if (relentless) Stop();
 
         if (power != null) power.SwitchesLocked = true;
         Play("Appear", appearClip);
@@ -478,7 +548,15 @@ public class ShadeMonster : MonsterBase
     /// <summary>Đồ chống quái (ánh chớp, thánh giá...): đang hiện hình / đang dập đèn thì tan biến như bị rọi đèn (không tốn pin ai).</summary>
     protected override void OnRepelled(RepelKind kind, Vector3 from, float duration)
     {
-        if (phase == Phase.Hunt || phase == Phase.Extinguish || phase == Phase.Flicker)
+        // Mới chập chờn (chưa hiện hình): lui về như khi người chơi ra chỗ sáng. Trước đây vào Banished -> 8 giây sau
+        // hiện hình săn luôn, tức là dùng đồ chống quái lúc này còn làm tình hình tệ hơn.
+        if (phase == Phase.Flicker)
+        {
+            darkTimer = TriggerTime() * 0.5f;
+            EnterPhase(Phase.Dormant);
+            return;
+        }
+        if (phase == Phase.Hunt || phase == Phase.Extinguish)
         {
             illuminator = null;
             Banish();
@@ -494,7 +572,7 @@ public class ShadeMonster : MonsterBase
         if (illuminator != null) illuminator.DrainFlashlight(banishBatteryCost);
 
         EnterPhase(Phase.Banished);
-        phaseTimer = reappearDelay;
+        phaseTimer = relentless ? reappearDelay * 0.5f : reappearDelay;
         Play("Banish", banishClip);
         onBanished.Invoke();
         TargetToast("It recoiled from the light... reset the fuse box!", 3f);
@@ -521,7 +599,7 @@ public class ShadeMonster : MonsterBase
         SetVisible(false);
         Stop();
         darkTimer = 0f;
-        graceTimer = fromReset ? graceAfterReset : startGrace;
+        graceTimer = relentless ? 3f : fromReset ? graceAfterReset : startGrace;
         if (power != null) power.SwitchesLocked = false;
         EnterPhase(Phase.Dormant);
         onDissolve.Invoke();
@@ -529,6 +607,7 @@ public class ShadeMonster : MonsterBase
 
     private void OnPowerRestored()
     {
+        if (relentless) return; // đèn đã chết hẳn: cầu dao không cứu được
         bool wasActive = phase != Phase.Dormant;
         Dissolve(true);
         if (wasActive) TargetToast("The darkness retreats...", 3f);
@@ -596,10 +675,12 @@ public class ShadeMonster : MonsterBase
         {
             Vector3 p = RandomRoomPoint();
             float d = Vector3.Distance(p, player.position);
-            if (d < appearMinDistance * 0.6f) continue;
+            float minD = relentless ? RelentlessAppearMin : appearMinDistance;
+            float maxD = relentless ? RelentlessAppearMax : appearMaxDistance;
+            if (d < minD * 0.6f) continue;
 
-            float score = -Mathf.Abs(d - (appearMinDistance + appearMaxDistance) * 0.5f);
-            if (d >= appearMinDistance && d <= appearMaxDistance) score += 10f;
+            float score = -Mathf.Abs(d - (minD + maxD) * 0.5f);
+            if (d >= minD && d <= maxD) score += 10f;
             if (!SafeLight.IsLit(p + Vector3.up, false)) score += 8f;
             if (target != null && Vector3.Dot(view, (p - eye).normalized) < 0.3f) score += 5f;
 

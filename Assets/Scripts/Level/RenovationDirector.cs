@@ -109,13 +109,52 @@ public class RenovationDirector : MonoBehaviour
     [Tooltip("Xác suất có vài vật liệu dư rải rác trong nhà")]
     [SerializeField, Range(0f, 1f)] private float spareMaterialChance = 0.55f;
 
-    private float Ramp(int unlock) => jobLevel < unlock ? 0f : Mathf.Min(1f, 0.5f + 0.25f * (jobLevel - unlock));
-    private bool RollTask(Vector2 range, int unlock) => rng.NextDouble() < Chance(range) * Ramp(unlock);
-    private int TaskCount(Vector2Int range, int unlock)
+    private static int UnlockOf(LevelPlan.Chore c) => c switch
+    {
+        LevelPlan.Chore.Trash => UnlockTrash, LevelPlan.Chore.Windows => UnlockWindows, LevelPlan.Chore.Boards => UnlockBoards,
+        LevelPlan.Chore.Paint => UnlockPaint, LevelPlan.Chore.Panels => UnlockPanels, LevelPlan.Chore.Shapes => UnlockShapes,
+        LevelPlan.Chore.Walls => UnlockWalls, LevelPlan.Chore.Breach => UnlockBreach, LevelPlan.Chore.Bulbs => UnlockBulbs, _ => UnlockDirt,
+    };
+
+    /// <summary>Hệ số số lượng của 1 loại việc (0 = không có). Căn nhà cốt truyện: theo LevelPlan (việc mới ~60%), còn lại theo cấp đội.</summary>
+    private float Ramp(LevelPlan.Chore c)
+    {
+        LevelPlan.Recipe plan = LevelPlan.Active;
+        if (plan != null) return !plan.Has(c) ? 0f : plan.IsNew(c) ? 0.6f : 1f;
+        int unlock = UnlockOf(c);
+        return jobLevel < unlock ? 0f : Mathf.Min(1f, 0.5f + 0.25f * (jobLevel - unlock));
+    }
+    /// <summary>Level có công thức: mọi loại việc trong công thức luôn xuất hiện ít nhất 1 lần (việc mới là điều level đó dạy).</summary>
+    private readonly Dictionary<LevelPlan.Chore, int> rolledTasks = new Dictionary<LevelPlan.Chore, int>();
+    private static float TaskScale => LevelPlan.Active != null ? LevelPlan.Active.taskScale : 1f;
+
+    /// <summary>
+    /// Số việc tối thiểu phải ép ra bằng RollTask. Vết bẩn chỉ ép 1 (phần còn lại do EnsureMinStains rải đều khắp nhà,
+    /// ép ở đây thì dồn hết vào mấy phòng được duyệt đầu tiên).
+    /// </summary>
+    private static int ForcedMin(LevelPlan.Chore c)
+    {
+        LevelPlan.Recipe plan = LevelPlan.Active;
+        if (plan == null || !plan.Has(c)) return 0;
+        return c == LevelPlan.Chore.Dirt ? 1 : plan.MinTasks(c);
+    }
+
+    private bool RollTask(Vector2 range, LevelPlan.Chore c)
+    {
+        bool hit = rng.NextDouble() < Chance(range) * Ramp(c) * TaskScale;
+        int done = rolledTasks.TryGetValue(c, out int n) ? n : 0;
+        if (!hit && done < ForcedMin(c)) hit = true; // mọi loại việc trong công thức đều đủ số tối thiểu (LevelPlan.MinTasks)
+        if (hit) rolledTasks[c] = done + 1;
+        return hit;
+    }
+    private int TaskCount(Vector2Int range, LevelPlan.Chore c)
     {
         int n = ChoreCount(range);
-        float k = Ramp(unlock);
-        return k <= 0f ? 0 : Mathf.Max(1, Mathf.RoundToInt(n * k));
+        float k = Ramp(c);
+        if (k <= 0f) return 0;
+        int want = Mathf.Max(1, Mathf.RoundToInt(n * k * TaskScale));
+        LevelPlan.Recipe plan = LevelPlan.Active;
+        return plan != null ? Mathf.Max(want, plan.MinTasks(c)) : want;
     }
 
     /// <summary>Tên các loại việc mở khoá ĐÚNG ở cấp này (thông báo khi vào nhà).</summary>
@@ -142,6 +181,8 @@ public class RenovationDirector : MonoBehaviour
     }
     private bool Roll(Vector2 range) => rng.NextDouble() < Chance(range);
 
+    private bool newspaperPlaced; // màn có tờ báo dán tường: không hiện dòng thông báo level
+
     private void OnPopulate(LevelGenerator gen)
     {
         if (!Application.isPlaying) return; // chỉ bày đồ khi chơi, không bày khi xem trước trong Editor
@@ -150,6 +191,7 @@ public class RenovationDirector : MonoBehaviour
         LoadVariants();
         jobLevel = Mathf.Max(1, GameSession.JobLevel);
         panelNeeds.Clear();
+        rolledTasks.Clear();
         difficulty = gen.Difficulty;
         dirtCount = windowCount = slotCount = wallCount = obstacleCount = 0;
         bulbTasks = boardTasks = bagTasks = paintTasks = 0;
@@ -169,14 +211,15 @@ public class RenovationDirector : MonoBehaviour
             PlaceObstacles(room);
         }
 
-        EnsureMinStains(gen, 2 + jobLevel); // cấp thấp ít việc nhưng không quá trống trải
+        // cấp thấp ít việc nhưng không quá trống trải; màn dạy lau / Dust Bunny: đủ số vết bẩn tối thiểu theo LevelPlan
+        EnsureMinStains(gen, Mathf.Max(2 + jobLevel, LevelPlan.Active != null ? LevelPlan.Active.MinTasks(LevelPlan.Chore.Dirt) : 0));
 
         // Đảm bảo đủ số tủ tối thiểu (bỏ qua xác suất)
         if (hidingSpotPrefab != null)
         {
             foreach (RoomModule room in gen.Rooms)
             {
-                if (hidingCount >= minHidingSpots) break;
+                if (hidingCount >= Mathf.Max(minHidingSpots, LevelPlan.Active != null ? LevelPlan.Active.minHidingSpots : 0)) break;
                 if (room.Category != RoomModule.RoomCategory.Room || room.GetComponentInChildren<HidingSpot>() != null) continue;
                 PlaceHidingSpot(room);
             }
@@ -185,13 +228,18 @@ public class RenovationDirector : MonoBehaviour
         PlaceBlockingWalls(gen);
         PlaceWallBreach(gen);   // lỗ thủng lớn ở lối đi: đi xuyên được tới khi vá bằng ván ép
         PlaceChores(gen);       // việc vặt: bóng đèn cháy, ván sàn kêu, túi rác, tường bong tróc
+        PlaceDecoWindows(gen);  // cửa sổ lành (trang trí) ở tường ngoài: Hàng Xóm Tò Mò ló mặt, ván để dưới cửa sổ
         PlaceSpareMaterials(gen); // thỉnh thoảng vài vật liệu dư nằm rải rác trong nhà
         PlaceThrowables(gen);   // đồ ném gây choáng rải khắp nhà
+        PlaceNailHazards(gen); // căn nhà cốt truyện dạy Floor Shark: đinh gỉ gây chảy máu
         // Sảnh: giá dụng cụ -> tủ trốn (bắt buộc) -> kệ vật liệu / giá dựng tấm (dùng chỗ tường còn lại)
         toolsOnRack = gen.StartRoom != null && HangToolsOnRack(gen.StartRoom);
         EnsureSafeRoomHidingSpot(gen.StartRoom); // phòng an toàn luôn có 1 tủ trốn
         PlaceSupplies(gen.StartRoom);
         PlaceDelivery(gen.StartRoom); // thùng hàng HauntMart: đồ đội mua ở xe tải
+        PlaceTrashBin(gen.StartRoom); // sau cùng: tránh giá dụng cụ, kệ vật liệu, thùng hàng, tủ trốn, cửa chính
+        // Vài màn cốt truyện: tờ báo cũ dán trên tường sảnh thay cho dòng thông báo level
+        newspaperPlaced = LevelPlan.Active != null && WallNewspaper.TryPlace(LevelPlan.Active.number, gen.StartRoom);
 
         if (createQuests && QuestLog.Instance != null)
         {
@@ -326,7 +374,7 @@ public class RenovationDirector : MonoBehaviour
             room.GetSpawnPoints(RoomSpawnPoint.SpawnType.FloorTask, tmp);
             foreach (RoomSpawnPoint p in tmp)
             {
-                if (!RollTask(dirtChance, UnlockDirt)) continue;
+                if (!RollTask(dirtChance, LevelPlan.Chore.Dirt)) continue;
                 GameObject dirt = Spawn(dirtPrefab, p.transform.position + Vector3.up * 0.005f,
                     Quaternion.Euler(0f, (float)rng.NextDouble() * 360f, 0f), room.transform);
                 dirt.AddComponent<QuestReportOnDestroy>().questId = QuestDirt;
@@ -347,9 +395,10 @@ public class RenovationDirector : MonoBehaviour
 
             // Cửa sổ chỉ ở tường ngoài: sau tường là phòng khác thì cửa sổ nhìn vào tường, vô lý
             bool exterior = IsExteriorWall(p.transform.position + intoWall * 0.6f);
-            if (exterior && brokenWindowPrefab != null && RollTask(windowChance, UnlockWindows))
+            if (exterior && brokenWindowPrefab != null && RollTask(windowChance, LevelPlan.Chore.Windows))
             {
                 GameObject w = Spawn(brokenWindowPrefab, onWall, rot, room.transform);
+                WindowPortals.Apply(w); // ô kính nhìn ra ngoài (Hàng Xóm Tò Mò)
                 if (w.TryGetComponent(out Repairable rep))
                 {
                     rep.onRepaired.AddListener(() => QuestLog.Report(QuestWindows));
@@ -358,7 +407,7 @@ public class RenovationDirector : MonoBehaviour
                 p.Used = true;
                 windowCount++;
             }
-            else if (wallSlotPrefab != null && RollTask(wallSlotChance, UnlockPanels))
+            else if (wallSlotPrefab != null && RollTask(wallSlotChance, LevelPlan.Chore.Panels))
             {
                 // Nhiều hình dạng lỗ (mỗi hình 1 loại tấm vá); hình không vừa chỗ thì dùng lỗ vuông gốc
                 GameObject slotPrefab = PickSlotPrefab(onWall, rot, room);
@@ -574,7 +623,7 @@ public class RenovationDirector : MonoBehaviour
             {
                 if (d != null && d.IsConnected) { connected++; entrance = d; }
             }
-            if (connected != 1 || !RollTask(blockedRoomChance, UnlockWalls)) continue;
+            if (connected != 1 || !RollTask(blockedRoomChance, LevelPlan.Chore.Walls)) continue;
 
             // Mặt có vết nứt (-Z) quay ra phía người chơi đi tới (ngoài phòng bị chặn)
             Quaternion rot = Quaternion.LookRotation(-entrance.Outward, Vector3.up);
@@ -642,18 +691,7 @@ public class RenovationDirector : MonoBehaviour
             if (wallCount > 0) SpawnTool(sledgehammerPrefab, NextSpot(), sledgehammerNoise, start.transform);
         }
 
-        // Việc vặt: thùng rác, hộp bóng đèn (dư 1), 2 con lăn sơn (co-op)
-        if (bagTasks > 0 && binPrefab != null)
-        {
-            Vector3 p = NextSpot();
-            GameObject bin = Spawn(binPrefab, p, start.transform.rotation * Quaternion.Euler(0f, rng.Next(4) * 90f, 0f), start.transform);
-            if (bin.TryGetComponent(out TrashBin tb))
-            {
-                tb.SetGoal(bagTasks, trashReward);
-                tb.questId = QuestTrash;
-            }
-            Physics.SyncTransforms();
-        }
+        // Việc vặt: hộp bóng đèn (dư 1), 2 con lăn sơn (co-op). Thùng rác đặt SAU CÙNG (PlaceTrashBin) để không che đồ
         // Kho vật liệu: kệ sắt (bóng đèn, con lăn) + giá dựng tấm (kính, tấm tường, tấm vá) + ván ép dựa tường
         var small = new List<GameObject>();
         for (int i = 0; i < (bulbTasks > 0 ? bulbTasks + 1 : 0); i++) small.Add(bulbItemPrefab);
@@ -859,31 +897,292 @@ public class RenovationDirector : MonoBehaviour
                 placed++;
             }
         }
-        // Thừa (hiếm): dựa vào tường cạnh giá
+        // Tấm thừa (hiếm) + ván ép lớn: KHÔNG thả giữa sảnh nữa -> dựa nghiêng vào tường phòng kho (ngẫu nhiên),
+        // không có kho thì tường sảnh, rồi phòng gần sảnh. Không còn chỗ nào mới để sát chân tường sảnh.
         for (int i = placed; i < flat.Count; i++)
-        {
-            GameObject item = Spawn(flat[i], start.transform.position + start.transform.right * 1.2f + Vector3.up * (0.15f + (i - placed) * 0.07f), Quaternion.Euler(90f, 0f, 0f), start.transform);
-            AddImpactNoise(item);
-        }
-
-        // Ván ép lớn: dựa nghiêng vào tường
+            if (!LeanLargeItem(flat[i], start, 1.0f)) DropAgainstStartWall(flat[i], start);
         GameObject ply = PanelPrefabFor("plywood_large");
         for (int i = 0; i < plywood && ply != null; i++)
+            if (!LeanLargeItem(ply, start, 1.8f)) DropAgainstStartWall(ply, start);
+        return true;
+    }
+
+    /// <summary>
+    /// Đồ to (ván ép lớn, tấm vật liệu thừa) dựng nghiêng vào tường như đồ để trong kho: ưu tiên phòng Storage của căn nhà
+    /// (chọn ngẫu nhiên), không có thì tường sảnh, rồi các phòng thường cách sảnh ≤ 3 cửa. Bỏ qua phòng bị tường chặn kín.
+    /// </summary>
+    private bool LeanLargeItem(GameObject prefab, RoomModule start, float width)
+    {
+        if (prefab == null) return true;
+        LevelGenerator gen = levelGenerator != null ? levelGenerator : FindFirstObjectByType<LevelGenerator>();
+        var order = new List<RoomModule>();
+        if (gen != null)
         {
-            if (FindWallSpot(start, 1.8f, out Vector3 wp, out Quaternion wr, deep: true))
+            var storage = new List<RoomModule>();
+            foreach (RoomModule r in gen.Rooms)
+                if (r != null && r != start && r.name.Contains("Storage") && !MonsterBase.IsSealedRoom(r)) storage.Add(r);
+            Shuffle(storage);
+            order.AddRange(storage);
+        }
+        order.Add(start);
+        if (gen != null && start != null)
+        {
+            Dictionary<RoomModule, int> dist = RoomGraph.Distances(start);
+            var near = new List<RoomModule>();
+            foreach (RoomModule r in gen.Rooms)
+                if (r != null && r != start && !order.Contains(r) && r.Category == RoomModule.RoomCategory.Room && !MonsterBase.IsSealedRoom(r)
+                    && dist.TryGetValue(r, out int d) && d <= 3) near.Add(r);
+            Shuffle(near);
+            order.AddRange(near);
+        }
+        foreach (RoomModule room in order)
+        {
+            Physics.SyncTransforms();
+            if (!FindWallSpot(room, width, out Vector3 wp, out Quaternion wr, deep: true)) continue;
+            Quaternion rot = wr * Quaternion.Euler(9f, 0f, 0f); // đỉnh ngả vào tường
+            GameObject g = Spawn(prefab, wp - (wr * Vector3.forward) * 0.25f, rot, room.transform);
+            Stash(g, wp.y + 0.01f);
+            Physics.SyncTransforms();
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>Chỗ cuối cùng: dựng sát chân một bức tường sảnh (không bao giờ nằm giữa phòng chắn lối).</summary>
+    private void DropAgainstStartWall(GameObject prefab, RoomModule start)
+    {
+        if (prefab == null || start == null) return;
+        Transform rt = start.transform;
+        Vector3 c = rt.position + Vector3.up * 1f;
+        Vector3 best = rt.position + rt.right * 1.2f;
+        Quaternion bestRot = rt.rotation;
+        float bestD = float.MaxValue;
+        foreach (Vector3 d in new[] { rt.forward, -rt.forward, rt.right, -rt.right })
+        {
+            if (!Physics.Raycast(c, d, out RaycastHit h, 8f, ~0, QueryTriggerInteraction.Ignore) || h.distance >= bestD) continue;
+            bestD = h.distance;
+            best = new Vector3(h.point.x, rt.position.y, h.point.z) - d * 0.3f;
+            bestRot = Quaternion.LookRotation(d, Vector3.up);
+        }
+        GameObject g = Spawn(prefab, best, bestRot * Quaternion.Euler(9f, 0f, 0f), rt);
+        Stash(g, rt.position.y + 0.01f);
+    }
+
+    /// <summary>Thùng rác ở sảnh: đặt sau cùng, vào GÓC phòng, không chắn lối đi / cửa / tủ / kệ / đồ; sảnh chật thì nới khoảng cách đồ nhỏ.</summary>
+    private void PlaceTrashBin(RoomModule start)
+    {
+        if (start == null || bagTasks <= 0 || binPrefab == null) return;
+        Physics.SyncTransforms();
+        if (!FindBinBesideExit(start, out Vector3 p, out Quaternion rot) &&
+            !FindBinSpot(start, out p, out rot) && !FindBinSpot(start, out p, out rot, 0.9f))
+        {
+            Debug.LogWarning("[RenovationDirector] Sảnh không còn chỗ trống cho thùng rác, đặt ở giữa sảnh.");
+            p = start.transform.position;
+            rot = start.transform.rotation;
+        }
+        GameObject bin = Spawn(binPrefab, p, rot, start.transform);
+        if (bin.TryGetComponent(out TrashBin tb))
+        {
+            tb.SetGoal(bagTasks, trashReward);
+            tb.questId = QuestTrash;
+        }
+        Physics.SyncTransforms();
+    }
+
+    private static Bounds AllBounds(GameObject g)
+    {
+        var rs = g.GetComponentsInChildren<Renderer>();
+        if (rs.Length == 0) return new Bounds(g.transform.position, Vector3.zero);
+        Bounds b = rs[0].bounds;
+        foreach (Renderer r in rs) b.Encapsulate(r.bounds);
+        return b;
+    }
+
+    /// <summary>
+    /// Chỗ đặt thùng rác có bánh xe như ngoài đời: dồn vào GÓC phòng (lưng + 1 bên hông sát tường).
+    /// Dò lưới 0.3 m trên sàn phòng, 4 hướng; loại chỗ: chạm vật cản (thể tích thật của model: thân 0.84 x 0.69,
+    /// nắp mở dựng sau lưng tới z = +0.57, cao 1.24 m), cách ô cửa &lt; 2 m, sát tủ trốn / cửa chính / kệ / giá / đồ nhặt được.
+    /// </summary>
+    public static bool FindBinSpot(RoomModule room, out Vector3 pos, out Quaternion rot, float itemClear = 1.4f)
+    {
+        pos = default;
+        rot = Quaternion.identity;
+        var center = new Vector3(0f, 0.68f, 0.1f);       // tâm khối bao (local thùng)
+        var half = new Vector3(0.47f, 0.56f, 0.49f);     // + khe hở 3 cm mỗi bên
+        Physics.SyncTransforms();
+
+        // Khoảng cách đo tới MÉP gần nhất của khối bao (kệ dài, tủ to), không phải tâm
+        var keepClear = new List<(Bounds b, float r)>();
+        foreach (HidingSpot hs in room.GetComponentsInChildren<HidingSpot>()) keepClear.Add((AllBounds(hs.gameObject), 1.4f));
+        foreach (ExitDoor ex in room.GetComponentsInChildren<ExitDoor>()) keepClear.Add((AllBounds(ex.gameObject), 1.6f));
+        foreach (Interactable it in room.GetComponentsInChildren<Interactable>())
+            if (!(it is HidingSpot) && !(it is ExitDoor) && !(it is TrashBin)) keepClear.Add((new Bounds(it.transform.position, Vector3.zero), itemClear));
+        foreach (Transform tr in room.transform)
+        {
+            string nm = tr.name;
+            if (nm.Contains("Rack") || nm.Contains("Shelf") || nm.Contains("Stand") || nm.Contains("Crate") || nm.Contains("Delivery"))
+                keepClear.Add((AllBounds(tr.gameObject), itemClear - 0.4f));
+        }
+
+        Transform rt = room.transform;
+        Vector3 size = room.Size;
+        float best = float.MaxValue;
+        bool found = false;
+        for (float x = -size.x * 0.5f + 0.45f; x <= size.x * 0.5f - 0.45f; x += 0.3f)
+        {
+            for (float z = -size.z * 0.5f + 0.45f; z <= size.z * 0.5f - 0.45f; z += 0.3f)
             {
-                Quaternion rot = wr * Quaternion.Euler(9f, 0f, 0f); // đỉnh ngả vào tường
-                GameObject sheet = Spawn(ply, wp - (wr * Vector3.forward) * 0.25f, rot, start.transform);
-                Stash(sheet, wp.y + 0.01f);
-                Physics.SyncTransforms();
-            }
-            else
-            {
-                GameObject sheet = Spawn(ply, start.transform.position + Vector3.up * 0.1f, Quaternion.Euler(90f, 0f, 0f), start.transform);
-                AddImpactNoise(sheet);
+                Vector3 at = rt.TransformPoint(new Vector3(x, 0f, z));
+                at.y = rt.position.y;
+                for (int k = 0; k < 4; k++)
+                {
+                    Quaternion q = rt.rotation * Quaternion.Euler(0f, k * 90f, 0f);
+                    Vector3 c = at + q * center;
+                    if (Physics.CheckBox(c, half, q, ~0, QueryTriggerInteraction.Ignore)) continue;
+                    // Phải có sàn bên dưới (không lọt ra ngoài phòng hình chữ L)
+                    if (!Physics.Raycast(c, Vector3.down, out RaycastHit floor, 1f, ~0, QueryTriggerInteraction.Ignore) || floor.point.y > rt.position.y + 0.1f) continue;
+                    if (TooCloseToDoor(room, c, 2f)) continue;
+                    if (Blocks(keepClear, c)) continue;
+                    // Điểm góc: khoảng hở sau lưng + khoảng hở bên hông gần hơn (càng nhỏ càng sát góc)
+                    float back = Gap(c, q * Vector3.forward, half.z);
+                    float side = Mathf.Min(Gap(c, q * Vector3.right, half.x), Gap(c, q * Vector3.left, half.x));
+                    float score = back * 1.5f + side;
+                    if (back > 0.5f) continue; // lưng phải dựa tường, không đứng chơ vơ giữa phòng
+                    if (score < best)
+                    {
+                        best = score;
+                        pos = at;
+                        rot = q;
+                        found = true;
+                    }
+                }
             }
         }
+        if (!found) return false;
+        // Dồn sát tường sau lưng và bên hông, vẫn chừa 3 cm
+        Vector3 c0 = pos + rot * center;
+        float b0 = Gap(c0, rot * Vector3.forward, half.z);
+        Vector3 shifted = pos + rot * Vector3.forward * Mathf.Max(0f, b0 - 0.03f);
+        if (!Physics.CheckBox(shifted + rot * center, half, rot, ~0, QueryTriggerInteraction.Ignore)) pos = shifted;
+        c0 = pos + rot * center;
+        float gl = Gap(c0, rot * Vector3.left, half.x), gr = Gap(c0, rot * Vector3.right, half.x);
+        Vector3 sideDir = gl < gr ? rot * Vector3.left : rot * Vector3.right;
+        float gs = Mathf.Min(gl, gr);
+        if (gs < 0.6f)
+        {
+            shifted = pos + sideDir * Mathf.Max(0f, gs - 0.03f);
+            Vector3 cs = shifted + rot * center;
+            if (!Physics.CheckBox(cs, half, rot, ~0, QueryTriggerInteraction.Ignore) && !TooCloseToDoor(room, cs, 2f) && !Blocks(keepClear, cs)) pos = shifted;
+        }
         return true;
+    }
+
+    /// <summary>
+    /// Ưu tiên số 1: thùng đứng sát tường ngay bên trái / phải cửa ra (ExitDoor), lưng dựa tường, mặt quay vào sảnh.
+    /// Mang túi rác về là thấy ngay, vị trí cố định dễ nhớ. Chừa 30 cm mép cửa; bên nào bị chắn thì thử bên kia.
+    /// </summary>
+    public static bool FindBinBesideExit(RoomModule room, out Vector3 pos, out Quaternion rot)
+    {
+        LastBinDebug = "";
+        pos = default;
+        rot = Quaternion.identity;
+        ExitDoor exit = room.GetComponentInChildren<ExitDoor>();
+        if (exit == null) return false;
+        Physics.SyncTransforms();
+        Transform rt = room.transform;
+        // Cánh cửa ra = renderer to nhất của ExitDoor (nhóm FrontDoor có thể kèm thảm, đèn hiên... lệch khỏi tường)
+        Renderer leaf = null;
+        foreach (Renderer r in exit.GetComponentsInChildren<Renderer>())
+            if (leaf == null || r.bounds.size.y * Mathf.Max(r.bounds.size.x, r.bounds.size.z) > leaf.bounds.size.y * Mathf.Max(leaf.bounds.size.x, leaf.bounds.size.z)) leaf = r;
+        Vector3 doorAt = leaf != null ? leaf.bounds.center : exit.transform.position;
+
+        // Hướng vào phòng: từ cửa về tâm phòng, bám theo trục của phòng
+        Vector3 toCenter = rt.position - doorAt;
+        toCenter.y = 0f;
+        Vector3 ax = rt.right, az = rt.forward;
+        Vector3 into = Mathf.Abs(Vector3.Dot(toCenter, ax)) > Mathf.Abs(Vector3.Dot(toCenter, az))
+            ? ax * Mathf.Sign(Vector3.Dot(toCenter, ax)) : az * Mathf.Sign(Vector3.Dot(toCenter, az));
+        Vector3 side = Vector3.Cross(Vector3.up, into);
+        // Mặt tường chứa cửa: bắn tia từ trong phòng ra phía cửa, lệch sang 2 bên khung cửa để trúng tường
+        float wallDist = float.MaxValue;
+        Vector3 probeFrom = new Vector3(doorAt.x, rt.position.y + 1.2f, doorAt.z) + into * 2f;
+        foreach (float s in new[] { 1.3f, -1.3f })
+            if (Physics.Raycast(probeFrom + side * s, -into, out RaycastHit wh, 4f, ~0, QueryTriggerInteraction.Ignore)) wallDist = Mathf.Min(wallDist, wh.distance);
+        if (wallDist == float.MaxValue) { LastBinDebug = "no wall beside exit"; return false; }
+        Vector3 wallLine = probeFrom - into * wallDist; // điểm trên mặt tường, thẳng hàng cửa
+        float doorHalf = leaf != null ? Mathf.Abs(Vector3.Dot(leaf.bounds.extents, new Vector3(Mathf.Abs(side.x), 0f, Mathf.Abs(side.z)))) : 0.5f;
+        doorHalf = Mathf.Clamp(doorHalf, 0.4f, 0.9f);
+
+        var center = new Vector3(0f, 0.68f, 0.1f);
+        var half = new Vector3(0.47f, 0.56f, 0.49f);
+        Quaternion q = Quaternion.LookRotation(-into, Vector3.up); // +Z (lưng, phía nắp) quay vào tường
+        Vector3 wallFoot = new Vector3(wallLine.x, rt.position.y, wallLine.z);
+
+        var keepClear = new List<(Bounds b, float r)>();
+        foreach (HidingSpot hs in room.GetComponentsInChildren<HidingSpot>()) keepClear.Add((AllBounds(hs.gameObject), 1.2f));
+        var spawnPts = new List<RoomSpawnPoint>();
+        room.GetSpawnPoints(RoomSpawnPoint.SpawnType.PlayerSpawn, spawnPts);
+        foreach (RoomSpawnPoint sp in spawnPts) keepClear.Add((new Bounds(sp.transform.position, Vector3.zero), 1.2f)); // chỗ người chơi xuất hiện
+        foreach (Interactable it in room.GetComponentsInChildren<Interactable>())
+            if (!(it is HidingSpot) && !(it is ExitDoor) && !(it is TrashBin)) keepClear.Add((new Bounds(it.transform.position, Vector3.zero), 1.1f));
+        foreach (Transform tr in room.transform)
+        {
+            string nm = tr.name;
+            if (nm.Contains("Rack") || nm.Contains("Shelf") || nm.Contains("Stand") || nm.Contains("Crate") || nm.Contains("Delivery"))
+                keepClear.Add((AllBounds(tr.gameObject), 0.8f));
+        }
+
+        foreach (float s in new[] { 1f, -1f })
+        {
+            // Tâm khối bao thùng: cạnh cửa 30 cm, lùi khỏi tường đủ cho nắp mở
+            Vector3 c = wallFoot + side * s * (doorHalf + 0.3f + half.x) + into * (half.z + 0.05f) + Vector3.up * center.y;
+            Vector3 p = c - q * center;
+            p.y = rt.position.y;
+            c = p + q * center;
+            // Dồn sát tường (tường có thể không thẳng hàng với khung cửa)
+            float back = Gap(c, -into, half.z);
+            if (back < 1f) { p -= into * Mathf.Max(0f, back - 0.03f); c = p + q * center; }
+            string side0 = s > 0 ? "R" : "L";
+            var hitCols = Physics.OverlapBox(c, half, q, ~0, QueryTriggerInteraction.Ignore);
+            if (hitCols.Length > 0) { LastBinDebug += $"{side0}:hit {hitCols[0].name}; "; continue; }
+            if (!Physics.Raycast(c, Vector3.down, out RaycastHit floor, 1f, ~0, QueryTriggerInteraction.Ignore) || floor.point.y > rt.position.y + 0.1f) { LastBinDebug += $"{side0}:no floor; "; continue; }
+            if (TooCloseToDoor(room, c, 1.6f)) { LastBinDebug += $"{side0}:doorway; "; continue; } // ô cửa thông sang phòng khác
+            if (Blocks(keepClear, c)) { LastBinDebug += $"{side0}:keepclear; "; continue; }
+            pos = p;
+            rot = q;
+            LastBinDebug += $"{side0}:ok";
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>Lý do lần đặt thùng gần nhất (kiểm thử).</summary>
+    public static string LastBinDebug = "";
+
+    private static float Gap(Vector3 c, Vector3 dir, float halfExtent) =>
+        Physics.Raycast(c + Vector3.up * 0.2f, dir, out RaycastHit hit, 3f, ~0, QueryTriggerInteraction.Ignore) ? Mathf.Max(0f, hit.distance - halfExtent) : 3f;
+
+    private static bool TooCloseToDoor(RoomModule room, Vector3 c, float minDist)
+    {
+        foreach (Doorway dw in room.Doorways)
+        {
+            if (dw == null || !dw.IsConnected) continue; // ô cửa đã bịt = tường, không tính
+            Vector3 dd = dw.transform.position - c;
+            dd.y = 0f;
+            if (dd.magnitude < minDist) return true;
+        }
+        return false;
+    }
+
+    private static bool Blocks(List<(Bounds b, float r)> keepClear, Vector3 c)
+    {
+        foreach (var (kb, rad) in keepClear)
+        {
+            Vector3 dk = kb.ClosestPoint(new Vector3(c.x, kb.center.y, c.z)) - c;
+            dk.y = 0f;
+            if (dk.magnitude < rad) return true;
+        }
+        return false;
     }
 
     /// <summary>Chỗ trống trên sàn sảnh cho giá dựng tấm đứng tự do (không chồng đồ, cách xa lối cửa).</summary>
@@ -970,10 +1269,158 @@ public class RenovationDirector : MonoBehaviour
         {
             var (p, room) = spots[i];
             GameObject prefab = pool[rng.Next(pool.Count)];
-            GameObject go = Spawn(prefab, p.transform.position + Vector3.up * 0.25f, Quaternion.Euler(prefab == bulbItemPrefab ? 0f : 90f, (float)rng.NextDouble() * 360f, 0f), room.transform);
-            AddImpactNoise(go);
+            // Bóng đèn: trên mặt bàn / trong ngăn kéo. Ván, kính, tấm tường: nằm sát tường dưới cửa sổ. Hết chỗ: nằm phẳng trên sàn.
+            bool placed = prefab == bulbItemPrefab ? PlaceOnSurface(prefab, room, drawers: true) : PlaceUnderWindow(prefab, room);
+            if (placed) continue;
+            GameObject go = Spawn(prefab, p.transform.position, LieFlat(prefab, (float)rng.NextDouble() * 360f), room.transform);
+            Stash(go, p.transform.position.y);
             p.Used = true;
         }
+    }
+
+    /// <summary>
+    /// Phòng chưa có cửa sổ (cửa sổ vỡ = nhiệm vụ) thì thường có 1 cửa sổ lành ở tường ngoài: dựng từ prefab cửa sổ vỡ,
+    /// bỏ ván + kính vỡ, hiện kính lành, gỡ tương tác. Chạy giống hệt trên mọi máy (cùng rng) nên không cần đồng bộ.
+    /// </summary>
+    private void PlaceDecoWindows(LevelGenerator gen)
+    {
+        if (brokenWindowPrefab == null) return;
+        foreach (RoomModule room in gen.Rooms)
+        {
+            if (room == null || room.Category != RoomModule.RoomCategory.Room) continue;
+            if (room.GetComponentInChildren<Repairable>() != null || rng.NextDouble() > decoWindowChance) continue;
+            room.GetSpawnPoints(RoomSpawnPoint.SpawnType.WallTask, tmp);
+            var walls = new List<RoomSpawnPoint>(tmp);
+            Shuffle(walls);
+            foreach (RoomSpawnPoint p in walls)
+            {
+                if (p.Used) continue;
+                Vector3 intoWall = -p.transform.forward;
+                if (!IsExteriorWall(p.transform.position + intoWall * 0.6f)) continue;
+                Vector3 onWall = p.transform.position + intoWall * 0.05f;
+                Quaternion rot = Quaternion.LookRotation(intoWall, Vector3.up);
+                // Trước cửa sổ phải trống (không bị tủ sách, tủ lạnh che)
+                if (Physics.CheckBox(onWall - intoWall * 0.15f, new Vector3(0.65f, 0.7f, 0.1f), rot, ~0, QueryTriggerInteraction.Ignore)) continue;
+                GameObject w = Spawn(brokenWindowPrefab, onWall, rot, room.transform);
+                w.name = "WindowDeco";
+                foreach (MonoBehaviour mb in w.GetComponentsInChildren<MonoBehaviour>(true)) DestroyImmediate(mb);
+                foreach (Collider c in w.GetComponentsInChildren<Collider>(true)) DestroyImmediate(c);
+                foreach (string n in new[] { "BrokenVisual", "Boards" }) { Transform t = w.transform.Find(n); if (t != null) DestroyImmediate(t.gameObject); }
+                Transform ok = w.transform.Find("RepairedVisual");
+                if (ok != null) ok.gameObject.SetActive(true);
+                WindowPortals.Apply(w);
+                p.Used = true;
+                break;
+            }
+        }
+    }
+
+    [Tooltip("Xác suất một phòng (chưa có cửa sổ vỡ) có cửa sổ lành trang trí")]
+    [SerializeField, Range(0f, 1f)] private float decoWindowChance = 0.75f;
+
+    // ================================================================ Đặt đồ rời cho hợp lý (nằm phẳng, trên bàn, dưới cửa sổ)
+
+    /// <summary>Hướng xoay để món đồ NẰM (trục mỏng nhất hướng lên) với góc quay 'yaw' quanh trục đứng.</summary>
+    private static Quaternion LieFlat(GameObject prefab, float yaw)
+    {
+        Vector3 s = LocalSize(prefab);
+        Quaternion lay = Quaternion.identity;
+        if (s.x < s.y && s.x <= s.z) lay = Quaternion.Euler(0f, 0f, 90f);
+        else if (s.z < s.y && s.z < s.x) lay = Quaternion.Euler(90f, 0f, 0f);
+        return Quaternion.Euler(0f, yaw, 0f) * lay;
+    }
+
+    /// <summary>Kích thước va chạm của prefab (hệ trục prefab, chưa xoay).</summary>
+    private static Vector3 LocalSize(GameObject prefab)
+    {
+        Bounds b = default;
+        bool any = false;
+        foreach (Collider c in prefab.GetComponentsInChildren<Collider>(true))
+        {
+            if (c.isTrigger) continue;
+            Vector3 scale = c.transform.lossyScale;
+            Bounds cb;
+            if (c is BoxCollider bc) cb = new Bounds(prefab.transform.InverseTransformPoint(c.transform.TransformPoint(bc.center)), Vector3.Scale(bc.size, scale));
+            else if (c is SphereCollider sc) cb = new Bounds(prefab.transform.InverseTransformPoint(c.transform.TransformPoint(sc.center)), Vector3.one * sc.radius * 2f * scale.x);
+            else if (c is CapsuleCollider cc) cb = new Bounds(prefab.transform.InverseTransformPoint(c.transform.TransformPoint(cc.center)), Vector3.one * cc.height * scale.y);
+            else if (c is MeshCollider mc && mc.sharedMesh != null) cb = new Bounds(mc.sharedMesh.bounds.center, Vector3.Scale(mc.sharedMesh.bounds.size, scale));
+            else continue;
+            if (!any) { b = cb; any = true; } else b.Encapsulate(cb);
+        }
+        return any ? b.size : Vector3.one * 0.2f;
+    }
+
+    /// <summary>Đặt món đồ trên mặt bàn / tủ đầu giường trong phòng; drawers = hết mặt bàn thì cho vào một ngăn kéo.</summary>
+    private bool PlaceOnSurface(GameObject prefab, RoomModule room, bool drawers)
+    {
+        List<Transform> surfaces = FurnitureStorage.SurfacesIn(room);
+        Shuffle(surfaces);
+        foreach (Transform s in surfaces)
+        {
+            if (!FurnitureStorage.TryTopSpot(s, rng, out Vector3 top)) continue;
+            Quaternion rot = prefab == bulbItemPrefab ? Quaternion.Euler(0f, (float)rng.NextDouble() * 360f, 0f) : LieFlat(prefab, (float)rng.NextDouble() * 360f);
+            GameObject go = Spawn(prefab, top, rot, room.transform);
+            Stash(go, top.y);
+            return true;
+        }
+        if (!drawers) return false;
+        var list = new List<StorageCompartment>();
+        foreach (StorageCompartment c in room.GetComponentsInChildren<StorageCompartment>())
+            if (c.Type == StorageCompartment.Kind.Drawer) list.Add(c);
+        if (list.Count == 0) return false;
+        GameObject item = Spawn(prefab, room.transform.position, Quaternion.identity, room.transform);
+        if (item.TryGetComponent(out Rigidbody rb)) { rb.isKinematic = true; rb.useGravity = false; }
+        FurnitureStorage.PutInside(list[rng.Next(list.Count)], item, rng);
+        AddImpactNoise(item);
+        return true;
+    }
+
+    /// <summary>Tấm phẳng / ván dài: nằm sát chân tường ngay dưới một cửa sổ của phòng, cạnh dài song song tường.</summary>
+    private bool PlaceUnderWindow(GameObject prefab, RoomModule room)
+    {
+        var windows = new List<Transform>();
+        foreach (Repairable r in room.GetComponentsInChildren<Repairable>()) windows.Add(r.transform);
+        Shuffle(windows);
+        // Neo: cửa sổ trước (đồ để sửa cửa sổ nằm ngay dưới), rồi các mảng chân tường trống (điểm WallTask chưa dùng)
+        var anchors = new List<(Vector3 pos, Vector3 inward)>();
+        foreach (Transform w in windows) anchors.Add((w.position, -w.forward)); // cửa sổ: +Z hướng vào tường
+        room.GetSpawnPoints(RoomSpawnPoint.SpawnType.WallTask, tmp);
+        var walls = new List<RoomSpawnPoint>(tmp);
+        Shuffle(walls);
+        foreach (RoomSpawnPoint p in walls) if (!p.Used) anchors.Add((p.transform.position, p.transform.forward));
+        if (anchors.Count == 0) return false;
+
+        Vector3 size = LocalSize(prefab);
+        float thin = Mathf.Min(size.x, Mathf.Min(size.y, size.z));
+        float longest = Mathf.Max(size.x, Mathf.Max(size.y, size.z));
+        float across = size.x + size.y + size.z - thin - longest; // chiều sâu tính từ chân tường ra
+        Bounds rb = room.GetWorldBounds();
+        Quaternion flat = LieFlat(prefab, 0f);
+        // Trục dài của món đồ (thế giới) khi đã nằm
+        Vector3 longLocal = size.x >= size.y && size.x >= size.z ? Vector3.right : size.z >= size.y ? Vector3.forward : Vector3.up;
+        Vector3 longFlat = Vector3.ProjectOnPlane(flat * longLocal, Vector3.up);
+        foreach ((Vector3 anchor, Vector3 dir) in anchors)
+        {
+            Vector3 inward = Vector3.ProjectOnPlane(dir, Vector3.up);
+            if (inward.sqrMagnitude < 0.01f) continue;
+            inward = Mathf.Abs(inward.x) > Mathf.Abs(inward.z) ? new Vector3(Mathf.Sign(inward.x), 0f, 0f) : new Vector3(0f, 0f, Mathf.Sign(inward.z));
+            Vector3 along = Vector3.Cross(Vector3.up, inward);
+            for (int k = 0; k < 3; k++)
+            {
+                float slide = (k == 0 ? 0f : k == 1 ? 0.35f : -0.35f) + ((float)rng.NextDouble() - 0.5f) * 0.2f;
+                Vector3 probe = new Vector3(anchor.x, rb.min.y + 1.2f, anchor.z) + inward * (across * 0.5f + 0.14f) + along * slide;
+                if (!Physics.Raycast(probe, Vector3.down, out RaycastHit hit, 3f, ~0, QueryTriggerInteraction.Ignore) || hit.normal.y < 0.9f) continue;
+                if (!rb.Contains(hit.point + Vector3.up * 0.1f) || hit.point.y > rb.min.y + 0.3f) continue; // phải là sàn phòng
+                float yaw = Vector3.SignedAngle(longFlat, along, Vector3.up) + ((float)rng.NextDouble() - 0.5f) * 8f;
+                Vector3 half = new Vector3(longest * 0.5f, thin * 0.5f + 0.02f, across * 0.5f);
+                if (Physics.CheckBox(hit.point + Vector3.up * (half.y + 0.04f), half, Quaternion.LookRotation(inward), ~0, QueryTriggerInteraction.Ignore))
+                    continue; // vướng nội thất / tường
+                GameObject go = Spawn(prefab, hit.point, Quaternion.Euler(0f, yaw, 0f) * flat, room.transform);
+                Stash(go, hit.point.y);
+                return true;
+            }
+        }
+        return false;
     }
 
     /// <summary>Gắn giá treo lên một mảng tường trống của sảnh và treo dụng cụ lên. false nếu không tìm được chỗ.</summary>
@@ -1179,7 +1626,7 @@ public class RenovationDirector : MonoBehaviour
     /// <summary>Chọn hình lỗ tường; hình không vừa chỗ (chạm cửa, lòi khỏi tường) thì dùng lỗ vuông gốc.</summary>
     private GameObject PickSlotPrefab(Vector3 onWall, Quaternion rot, RoomModule room)
     {
-        if (slotVariants.Count == 0 || rng.NextDouble() >= slotVariantChance || jobLevel < UnlockShapes) return wallSlotPrefab;
+        if (slotVariants.Count == 0 || rng.NextDouble() >= slotVariantChance || Ramp(LevelPlan.Chore.Shapes) <= 0f) return wallSlotPrefab;
         GameObject v = slotVariants[rng.Next(slotVariants.Count)];
         if (!v.TryGetComponent(out BoxCollider bc)) return wallSlotPrefab;
         float half = bc.size.y * 0.5f;
@@ -1200,7 +1647,7 @@ public class RenovationDirector : MonoBehaviour
     /// </summary>
     private void PlaceWallBreach(LevelGenerator gen)
     {
-        if (breachPrefab == null || gen.StartRoom == null || !RollTask(breachChance, UnlockBreach)) return;
+        if (breachPrefab == null || gen.StartRoom == null || !RollTask(breachChance, LevelPlan.Chore.Breach)) return;
         var candidates = new List<(Doorway door, List<RoomModule> behind)>();
         var seen = new HashSet<Doorway>();
         foreach (RoomModule room in gen.Rooms)
@@ -1300,8 +1747,9 @@ public class RenovationDirector : MonoBehaviour
             RoomSpawnPoint spot = null;
             foreach (RoomSpawnPoint p in tmp) if (!p.Used) { spot = p; break; }
             if (spot == null) continue;
-            spot.Used = true;
             GameObject prefab = throwablePrefabs[rng.Next(throwablePrefabs.Count)];
+            if (rng.NextDouble() < 0.45 && PlaceOnSurface(prefab, room, drawers: false)) continue; // gần nửa số đồ ném nằm trên mặt bàn
+            spot.Used = true;
             GameObject go = Spawn(prefab, spot.transform.position + Vector3.up * 0.25f,
                 Quaternion.Euler(0f, (float)rng.NextDouble() * 360f, 0f), room.transform);
             AddImpactNoise(go);
@@ -1364,7 +1812,7 @@ public class RenovationDirector : MonoBehaviour
                 foreach (RoomSpawnPoint p in tmp) if (!p.Used) spots.Add((p, r));
             }
             Shuffle(spots);
-            int want = TaskCount(squeakyCount, UnlockBoards);
+            int want = TaskCount(squeakyCount, LevelPlan.Chore.Boards);
             foreach (var (p, room) in spots)
             {
                 if (boardTasks >= want) break;
@@ -1392,7 +1840,7 @@ public class RenovationDirector : MonoBehaviour
                 }
             }
             Shuffle(spots);
-            int want = TaskCount(paintCount, UnlockPaint);
+            int want = TaskCount(paintCount, LevelPlan.Chore.Paint);
             foreach (var (p, room) in spots)
             {
                 if (paintTasks >= want) break;
@@ -1422,7 +1870,7 @@ public class RenovationDirector : MonoBehaviour
                 foreach (RoomSpawnPoint p in tmp) if (!p.Used) spots.Add((p, r));
             }
             Shuffle(spots);
-            int want = TaskCount(trashCount, UnlockTrash);
+            int want = TaskCount(trashCount, LevelPlan.Chore.Trash);
             foreach (var (p, room) in spots)
             {
                 if (bagTasks >= want) break;
@@ -1444,7 +1892,7 @@ public class RenovationDirector : MonoBehaviour
                     if (l != null && l.transform.position.y - r.transform.position.y > bulbReachBottom + 0.4f) lamps.Add((l, r));
             }
             Shuffle(lamps);
-            int want = TaskCount(bulbCount, UnlockBulbs);
+            int want = TaskCount(bulbCount, LevelPlan.Chore.Bulbs);
             for (int i = 0; i < lamps.Count && bulbTasks < want; i++)
             {
                 var (l, room) = lamps[i];
@@ -1496,22 +1944,61 @@ public class RenovationDirector : MonoBehaviour
     /// <summary>Vào nhà ở cấp vừa mở loại việc mới: báo cho người chơi.</summary>
     private IEnumerator AnnounceUnlocks()
     {
+        LevelPlan.Recipe plan = LevelPlan.Active;
+        if (plan != null)
+        {
+            // Level statement: người chơi biết ngay căn nhà này "về" điều gì
+            yield return new WaitForSeconds(1.5f);
+            if (!newspaperPlaced)
+                ScreenOverlay.Instance?.Toast($"Level {plan.number}: {plan.house ?? GameSession.HouseName(FindFirstObjectByType<LevelGenerator>()?.Seed ?? 0)}\n{plan.statement}", 7f);
+            if (plan.moneyGoal < 1f)
+            {
+                yield return new WaitForSeconds(7.5f);
+                ScreenOverlay.Instance?.Toast("Reach the goal to leave - every extra job you finish is bonus pay.", 5f);
+            }
+        }
         if (hasDelivery)
         {
             yield return new WaitForSeconds(2.5f);
             ScreenOverlay.Instance?.Toast("Your HauntMart order is in the crate in the foyer.", 4f);
         }
+        if (plan != null) yield break; // căn nhà cốt truyện: statement ở trên đã nói điều mới
         List<string> fresh = UnlockedAt(jobLevel);
         if (fresh.Count == 0) yield break;
         yield return new WaitForSeconds(4f);
         ScreenOverlay.Instance?.Toast($"Crew level {jobLevel} - new job: {string.Join(", ", fresh)}", 5f);
     }
 
+    /// <summary>Đinh gỉ chĩa lên từ ván sàn (LevelPlan.nailHazards): giẫm phải mất ít máu và bắt đầu chảy máu.</summary>
+    private void PlaceNailHazards(LevelGenerator gen)
+    {
+        LevelPlan.Recipe plan = LevelPlan.Active;
+        if (plan == null || plan.nailHazards <= 0) return;
+        var rooms = new List<RoomModule>();
+        foreach (RoomModule r in gen.Rooms) if (r != null && r != gen.StartRoom && !IsSealedRoomSafe(r)) rooms.Add(r);
+        if (rooms.Count == 0) return;
+        int placed = 0;
+        for (int attempt = 0; attempt < plan.nailHazards * 6 && placed < plan.nailHazards; attempt++)
+        {
+            RoomModule room = rooms[rng.Next(rooms.Count)];
+            Vector3 size = room.Size;
+            Vector3 local = new Vector3((float)(rng.NextDouble() - 0.5) * size.x * 0.6f, 0f, (float)(rng.NextDouble() - 0.5) * size.z * 0.6f);
+            // NavMesh chưa dựng lúc bày đồ: bắn tia xuống tìm sàn, tránh chỗ có đồ đạc chắn
+            Vector3 top = room.transform.TransformPoint(local) + Vector3.up * 1.6f;
+            if (!Physics.Raycast(top, Vector3.down, out RaycastHit hit, 3f, 1, QueryTriggerInteraction.Ignore) || hit.normal.y < 0.9f) continue;
+            if (Physics.CheckBox(hit.point + Vector3.up * 0.3f, new Vector3(0.4f, 0.25f, 0.4f), Quaternion.identity, 1, QueryTriggerInteraction.Ignore)) continue;
+            NailHazard.Create(hit.point, (float)rng.NextDouble() * 360f, room.transform);
+            placed++;
+        }
+    }
+
+    private static bool IsSealedRoomSafe(RoomModule r) => MonsterBase.IsSealedRoom(r);
+
     private IEnumerator SetMoneyGoalNextFrame()
     {
         yield return null; // các nhiệm vụ tự đăng ký giá trị trong Start()
         RenovationManager m = RenovationManager.Instance;
         if (m != null && m.TotalValue > 0)
-            m.SetMoneyGoal(Mathf.CeilToInt(m.TotalValue * moneyGoalFraction));
+            m.SetMoneyGoal(Mathf.CeilToInt(m.TotalValue * (LevelPlan.Active != null ? LevelPlan.Active.moneyGoal : moneyGoalFraction))); // < 1: phần còn lại là việc tùy chọn (thưởng thêm)
     }
 }

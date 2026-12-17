@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
@@ -89,6 +89,12 @@ public static class FurnitureStorage
         foreach (Transform c in parts) if (c.localScale.y > 0.3f && c.localScale.z > 0.2f) body = Mathf.Max(body, c.localScale.z);
         float depth = Mathf.Clamp((body > 0f ? body : 0.45f) * 0.8f, 0.2f, 0.5f);
 
+        // Mặt trước của món đồ (z lớn nhất của các phần đủ lớn - bỏ tay nắm, vòi nước nhỏ). Ngăn kéo / cánh tủ phải nằm ở đó:
+        // trước đây vách kim loại của chậu rửa (bên trong mặt bếp, sau tấm ốp) bị nhận nhầm là ngăn kéo -> không bấm được.
+        float frontFace = float.NegativeInfinity;
+        foreach (Transform c in parts)
+            if (c.localScale.x >= 0.2f && c.localScale.y >= 0.06f) frontFace = Mathf.Max(frontFace, c.localPosition.z + c.localScale.z * 0.5f);
+
         int interact = LayerMask.NameToLayer("Interactable");
         foreach (Transform front in parts.ToArray())
         {
@@ -96,6 +102,7 @@ public static class FurnitureStorage
             Vector3 s = front.localScale, p = front.localPosition;
             // Mặt ngăn kéo / cánh tủ: tấm mỏng ở mặt trước (+Z), đủ to để là ngăn kéo (bỏ nẹp trang trí, vách sau)
             if (s.z > 0.03f || p.z < 0.12f || s.y < 0.12f || s.x < 0.2f) continue;
+            if (p.z + s.z * 0.5f < frontFace - 0.03f) continue; // nằm lùi sau mặt trước (vách chậu rửa...): không phải ngăn kéo
 
             // Tay nắm thuộc mặt này
             var handles = new List<Transform>();

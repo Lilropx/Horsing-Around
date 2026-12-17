@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
@@ -21,6 +21,12 @@ public class Dirt : MonoBehaviour
     [SerializeField] private float glintSpeed = 2.2f;
 
     public static readonly List<Dirt> All = new List<Dirt>();
+
+    /// <summary>(Host) Có gì đang nằm chặn vết này không (Baker Cat nằm lì lên việc): đang bị chặn thì lau không ăn.</summary>
+    public static System.Func<Dirt, bool> Blocker;
+
+    /// <summary>Một vết vừa được lau sạch (vị trí) - Bụi Bông nhớ chỗ này để quay lại bôi bẩn.</summary>
+    public static event System.Action<Vector3> Cleaned;
     private static bool mopHighlight;
 
     /// <summary>Màu chính của vết bẩn (để hạt nước bắn ra cùng màu).</summary>
@@ -103,6 +109,7 @@ public class Dirt : MonoBehaviour
     public void Clean(float amount)
     {
         if (cleaned) return;
+        if (amount > 0f && Blocker != null && Blocker(this)) return; // mèo đang nằm trên vết này
         if (amount > 0f) ScrubSound();
 
         dirtiness = Mathf.Clamp01(dirtiness - amount / secondsToClean);
@@ -111,6 +118,7 @@ public class Dirt : MonoBehaviour
         if (dirtiness <= 0f)
         {
             cleaned = true;
+            Cleaned?.Invoke(transform.position);
             PlayerSfx.Play(PlayerSfx.StainCleaned, transform.position, 0.6f, 10f, 0.03f);
             RenovationManager.CompleteTask(reward);
             Destroy(gameObject);

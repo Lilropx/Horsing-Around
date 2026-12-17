@@ -102,7 +102,7 @@ public class PlayerMotor : MonoBehaviour
         if (stamina != null && !stamina.TryJump()) return;
 
         playerVelocity.y = Mathf.Sqrt(jumpHeight * -2f * gravity);
-        PlayerSfx.Play(PlayerSfx.Jump, transform.position, 0.5f, 10f);
+        NetSfx.Player(PlayerSfx.Jump, transform.position, 0.5f, 10f);
     }
 
     public bool IsSprinting => sprintActive;

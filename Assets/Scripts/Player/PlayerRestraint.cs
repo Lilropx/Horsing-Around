@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using UnityEngine;
 using UnityEngine.Events;
 using UnityEngine.InputSystem;
@@ -93,7 +93,7 @@ public class PlayerRestraint : MonoBehaviour
         elapsed += dt;
 
         Keyboard kb = Keyboard.current;
-        if (kb != null && kb[struggleKey].wasPressedThisFrame)
+        if (kb != null && !ChatSystem.Typing && kb[struggleKey].wasPressedThisFrame)
         {
             Progress += perPress;
             onStruggle.Invoke();

@@ -42,7 +42,7 @@ public class BatteryPickup : Interactable
         ScreenOverlay.Instance.Toast($"Battery +{amount:0}%", 1.5f);
         onPicked.Invoke();
         NetWorld.BatteryTaken(this); // online: máy khác xoá cục pin này
-        PlayerSfx.Play(PlayerSfx.Battery, transform.position, 0.7f, 8f, 0.05f);
+        NetSfx.Player(PlayerSfx.Battery, transform.position, 0.7f, 8f, 0.05f);
         Destroy(gameObject);
     }
 

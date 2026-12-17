@@ -57,11 +57,79 @@ public class MultiplayerMenu : MonoBehaviour
         codeField.onSubmit.AddListener(_ => Join());
         backButton.onClick.AddListener(() => menu.Back());
 
+        LayoutCrewConsole();
         panel.SetActive(false);
         menu.RegisterPanel(panel);
         NetSession.StatusChanged += SetStatus;
     }
 
+    private void LayoutCrewConsole()
+    {
+        var root = (RectTransform)panel.transform;
+        root.SetParent(menu.transform, false);
+        root.anchorMin = root.anchorMax = root.pivot = new Vector2(0.5f,0.5f);
+        root.anchoredPosition = Vector2.zero;
+        root.sizeDelta = new Vector2(1360,875);
+        root.GetComponent<VerticalLayoutGroup>().enabled = false;
+        foreach (Transform t in root)
+            if (t.name == "Spacer") t.gameObject.SetActive(false);
+        var shell = TruckConsole.Art(root,"Radio housing","Steel",Vector2.zero,root.sizeDelta);
+        shell.rectTransform.SetAsFirstSibling();
+        shell.raycastTarget = true;
+        // Nền tối phủ cả màn hình (như bảng Settings): không để chữ logo / biển menu lòi ra mép bảng
+        var backdrop = UIFactory.Image(root,"Backdrop",null,new Color(0.015f,0.025f,0.02f,0.94f),Vector2.one*0.5f,Vector2.zero,new Vector2(6000,4000));
+        backdrop.rectTransform.SetAsFirstSibling();
+        backdrop.raycastTarget = true;
+        var badge = TruckConsole.Art(root,"Enamel header","Badge",new Vector2(0,341),new Vector2(600,92));
+        var title = root.Find("Title").GetComponent<TMP_Text>();
+        title.text = "CREW ROSTER";
+        title.color = TruckConsole.Dim;
+        title.alignment = TextAlignmentOptions.Center;
+        Place(title.transform,0,341,550,82);
+        title.transform.SetAsLastSibling();
+        UIFactory.Text(root,"Crew label","CREW CUSTOMIZATION",28,new Color32(225,206,163,255),Vector2.one*0.5f,new Vector2(-261,245),new Vector2(690,50),TextAlignmentOptions.Left);
+        Place(nameField.transform,-262,181,690,66);
+        Place(root.Find("HOODIERow"),-262,109,690,50);
+        Place(root.Find("HORSERow"),-262,52,690,50);
+        Place(root.Find("OVERALLSRow"),-262,-5,690,50);
+        Place(codeField.transform,-262,-117,690,64);
+        UIFactory.Text(root,"Room label","ROOM CODE",25,new Color32(225,206,163,255),Vector2.one*0.5f,new Vector2(-263,-67),new Vector2(690,36),TextAlignmentOptions.Left);
+        foreach(var field in new[]{nameField,codeField}) {
+            field.textComponent.fontSize=30;
+            if(field.placeholder is TMP_Text ph) ph.fontSize=28;
+        }
+        StyleKey(hostButton,-435,-211,324); StyleKey(joinButton,-82,-211,324);
+        StyleKey(backButton,-498,-345,214);
+        Place(statusText.transform,-218,-276,778,57);
+        statusText.fontSize=22;
+        var preview=root.Find("HorsePreview");
+        Place(preview,360,-14,430,520);
+        UIFactory.Text(root,"Preview label","PLAYER MODEL",28,new Color32(225,206,163,255),Vector2.one*0.5f,new Vector2(360,273),new Vector2(440,45));
+        UIFactory.Text(root,"Rotate hint","Drag to rotate",23,new Color32(225,206,163,255),Vector2.one*0.5f,new Vector2(360,-310),new Vector2(440,42));
+    }
+
+    private static void Place(Transform t,float x,float y,float w,float h)
+    {
+        var rt=(RectTransform)t;
+        rt.anchorMin=rt.anchorMax=rt.pivot=Vector2.one*0.5f;
+        rt.sizeDelta=new Vector2(w,h);
+        rt.anchoredPosition=new Vector2(x,y);
+    }
+
+    private static void StyleKey(Button button,float x,float y,float width)
+    {
+        Place(button.transform,x,y,width,62);
+        var old=button.GetComponent<MenuButton>();
+        if(old!=null) old.enabled=false;
+        button.transform.Find("Content/Indicator")?.gameObject.SetActive(false);
+        var label=button.transform.Find("Content/Label").GetComponent<TMP_Text>();
+        label.alignment=TextAlignmentOptions.Center;
+        label.fontSize=28;
+        label.color=TruckConsole.Dim;
+        var img=button.GetComponent<Image>();
+        img.color=new Color32(225,206,163,255);
+        button.transition=Selectable.Transition.ColorTint;
+    }
     private void Start()
     {
         // Vừa bị đưa về menu vì mất phòng (host thoát, rớt mạng): mở sẵn panel và báo lý do

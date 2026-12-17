@@ -17,6 +17,31 @@ public class QuestRowUI : MonoBehaviour
     private float flashTimer;
     private bool done;
 
+    private void Awake()
+    {
+        activeColor = new Color32(46,39,25,255);
+        doneColor = new Color32(96,82,56,255);
+        flashColor = new Color32(147,57,14,255);
+        GetComponent<LayoutElement>().preferredHeight = 52;
+        foreach (var text in new[] { titleText, countText })
+        {
+            text.fontSize = 20;
+            text.GetComponent<LayoutElement>().preferredHeight = 52;
+        }
+        checkFill.transform.parent.GetComponent<LayoutElement>().minWidth = 20;
+        countText.GetComponent<LayoutElement>().minWidth = 54;
+        titleText.textWrappingMode = TextWrappingModes.Normal;
+        titleText.enableAutoSizing = true;
+        titleText.fontSizeMin = 16;
+        titleText.fontSizeMax = 20;
+        titleText.maxVisibleLines = 2;
+        titleText.overflowMode = TextOverflowModes.Ellipsis;
+        checkFill.color = checkFill.transform.parent.GetComponent<Image>().color = activeColor;
+        UIFactory.Image(transform, "Rule", null, new Color(0.27f,0.2f,0.11f,0.35f),
+            new Vector2(.5f,0), Vector2.zero, new Vector2(304,1)).gameObject.AddComponent<LayoutElement>().ignoreLayout = true;
+        ApplyColor();
+    }
+
     public void Bind(Quest q)
     {
         bool wasDone = done;

@@ -63,6 +63,15 @@ public partial class HorseAvatarRig
             else if (n == "HorseHead") headMat = i;
         }
         if (white < 0 || pupil < 0 || white >= src.subMeshCount || pupil >= src.subMeshCount) return;
+        // Chốt an toàn: FBX xuất lại có thể đổi thứ tự material -> slot "EyeWhite" trỏ nhầm phần khác (vd. bờm)
+        // -> mí mắt bán cầu phình thành khối cầu trùm đầu. Cả 2 mắt chỉ ~17% kích thước toàn thân (bờm ~65%).
+        float body = src.bounds.size.magnitude;
+        if (src.GetSubMesh(white).bounds.size.magnitude > body * 0.3f || src.GetSubMesh(pupil).bounds.size.magnitude > body * 0.3f)
+        {
+            Debug.LogWarning($"[HorseAvatarRig] Slot material EyeWhite/EyePupil không khớp lưới mắt trên '{name}' (thứ tự material lệch so với FBX). " +
+                             "Bỏ qua dựng mắt - gán lại material của prefab theo thứ tự trong FBX.", this);
+            return;
+        }
         int headIdx = System.Array.IndexOf(smr.bones, head);
         if (headIdx < 0) return;
         Matrix4x4 toHead = src.bindposes[headIdx]; // lưới -> hệ xương Head (lúc bind)

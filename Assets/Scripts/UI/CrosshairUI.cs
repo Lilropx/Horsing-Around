@@ -32,6 +32,41 @@ public class CrosshairUI : MonoBehaviour
     private float handScale;
 
     private static Sprite dotSprite, handSprite;
+    private Image actionCard;
+    private Sprite doorCard, mopCard, hideCard, readCard;
+    private InputManager input;
+    private PlayerUI playerUI;
+    private TextMeshProUGUI cardCaption;
+    private string lastDoorText;
+    private string doorExtra;
+    private bool hasGrabLine;
+
+    // Parse only when the text changes. A locked door can have its own instructions.
+    private void ReadDoorText(string text)
+    {
+        if (text == lastDoorText) return;
+        lastDoorText = text;
+        hasGrabLine = false;
+        doorExtra = null;
+        if (string.IsNullOrEmpty(text)) return;
+        foreach (string line in text.Split('\n'))
+        {
+            if (line.Contains("LMB")) { hasGrabLine = true; continue; }
+            string part = line.Trim();
+            if (part.Length > 0) doorExtra = doorExtra == null ? part : doorExtra + "\n" + part;
+        }
+    }
+
+    private Sprite CardFor(Interactable target)
+    {
+        if (input == null || !input.HasInput) return null;
+        // Printed E label is only valid for the default binding.
+        if (input.onFoot.Interact.bindings[0].effectivePath != "<Keyboard>/e") return null;
+        if (target is FieldManualNote) return readCard;
+        if (target is HidingSpot spot && !spot.Occupied) return hideCard;
+        if (target is PickableItem && target.TryGetComponent<MopTool>(out _)) return mopCard;
+        return null;
+    }
 
     private void Awake()
     {
@@ -44,16 +79,19 @@ public class CrosshairUI : MonoBehaviour
 
     private void Start()
     {
+        playerUI = GetComponent<PlayerUI>();
+        input = GetComponent<InputManager>();
         Build();
         InjectIntoPlayerUI();
     }
 
     private void OnDestroy()
     {
+        if (playerUI != null) playerUI.SetGraphicPromptActive(false);
         if (root != null) Destroy(root);
     }
 
-    private void Update()
+    private void LateUpdate()
     {
         if (root == null) return;
 
@@ -63,12 +101,42 @@ public class CrosshairUI : MonoBehaviour
                       || (CursorLockManager.Instance != null && !CursorLockManager.IsLocked);
 
         if (root.activeSelf == hidden) root.SetActive(!hidden);
+        bool inactive = interact == null || !interact.isActiveAndEnabled;
+        var target = !hidden && !inactive ? interact.CurrentTarget : null;
+        Sprite card = null;
+        string caption = null;
+        bool suppressGrab = false;
+        if (target is DragDoor door && door != null)
+        {
+            ReadDoorText(playerUI != null ? playerUI.InteractionText : door.OnLook());
+            if (hasGrabLine)
+            {
+                // The E ray can reach farther than the door grab ray.
+                bool canGrab = DoorDragger.CanGrab(door);
+                suppressGrab = !canGrab;
+                if (canGrab) card = doorCard;
+                if (card != null || !canGrab) caption = doorExtra;
+            }
+        }
+        else if (target != null) card = CardFor(target);
+
+        actionCard.sprite = card;
+        actionCard.enabled = card != null;
+        cardCaption.enabled = !string.IsNullOrEmpty(caption);
+        if (cardCaption.enabled)
+        {
+            cardCaption.text = caption;
+            cardCaption.rectTransform.anchoredPosition = card != null
+                ? new Vector2(0, actionCard.rectTransform.anchoredPosition.y + actionCard.rectTransform.rect.yMin - 6f)
+                : prompt.rectTransform.anchoredPosition;
+        }
+        if (playerUI != null) playerUI.SetGraphicPromptActive(hidden || inactive || card != null || cardCaption.enabled || suppressGrab);
         if (hidden) return;
 
-        bool targeting = interact != null && interact.enabled && interact.CurrentTarget != null;
+        bool targeting = target != null;
 
         dot.enabled = !targeting;
-        hand.enabled = targeting;
+        hand.enabled = targeting && !actionCard.enabled;
 
         // Icon bàn tay nảy nhẹ khi vừa nhắm trúng
         handScale = targeting ? Mathf.MoveTowards(handScale, 1f, Time.deltaTime * 6f) : 0.6f;
@@ -89,8 +157,16 @@ public class CrosshairUI : MonoBehaviour
         scaler.referenceResolution = new Vector2(1920f, 1080f);
         scaler.matchWidthOrHeight = 0.5f;
 
-        if (dotSprite == null) dotSprite = MakeDotSprite();
-        if (handSprite == null) handSprite = MakeHandSprite();
+        if (dotSprite == null) dotSprite = FieldHUDArt.Load("dot") ?? MakeDotSprite();
+        doorCard = FieldHUDArt.Load("door");
+        mopCard = FieldHUDArt.Load("mop");
+        hideCard = FieldHUDArt.Load("wardrobe");
+        readCard = FieldHUDArt.Load("read");
+        actionCard = MakeImage("Target action", null, 300f, Color.white);
+        actionCard.rectTransform.sizeDelta = new Vector2(300, 144);
+        actionCard.rectTransform.anchoredPosition = new Vector2(0, -20);
+        actionCard.enabled = false;
+        if (handSprite == null) handSprite = FieldHUDArt.Load("hand") ?? MakeHandSprite();
 
         dot = MakeImage("Dot", dotSprite, dotSize, dotColor);
         hand = MakeImage("Hand", handSprite, handSize, handColor);
@@ -98,7 +174,11 @@ public class CrosshairUI : MonoBehaviour
         hand.enabled = false;
 
         TMP_FontAsset font = FindFont();
-        prompt = MakeText("Prompt", font, promptSize, new Vector2(0.5f, 0.5f), new Vector2(0f, -52f), new Vector2(900f, 60f), TextAlignmentOptions.Top);
+        prompt = MakeText("Prompt", font, promptSize, new Vector2(0.5f, 0.5f), new Vector2(0f, -handSize * 0.5f - 12f), new Vector2(900f, 110f), TextAlignmentOptions.Top);
+        prompt.rectTransform.pivot = new Vector2(0.5f, 1f);
+        cardCaption = MakeText("Action caption", font, promptSize, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(900f, 110f), TextAlignmentOptions.Top);
+        cardCaption.rectTransform.pivot = prompt.rectTransform.pivot;
+        cardCaption.enabled = false;
         hint = MakeText("Hint", font, 22f, new Vector2(1f, 0f), new Vector2(-240f, 215f), new Vector2(440f, 90f), TextAlignmentOptions.BottomRight);
     }
 

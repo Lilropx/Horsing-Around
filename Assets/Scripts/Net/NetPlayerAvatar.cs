@@ -1,4 +1,4 @@
-using TMPro;
+﻿using TMPro;
 using Unity.Collections;
 using Unity.Netcode;
 using UnityEngine;
@@ -59,7 +59,30 @@ public class NetPlayerAvatar : NetworkBehaviour
     private readonly NetworkVariable<byte> poseFlags =
         new NetworkVariable<byte>(0, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
 
+    private readonly NetworkVariable<bool> mothsOn =
+        new NetworkVariable<bool>(false, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
+
     private HorseAvatarRig rig;
+
+    // ================================================================ Bướm Đèn bám mặt (LampMoth / MothCover)
+
+    /// <summary>Đang bị bướm bám mặt (đồng đội thấy để gỡ giùm).</summary>
+    public bool MothsOn => mothsOn.Value;
+
+    /// <summary>(Owner) Ghi trạng thái bướm bám (MothCover gọi).</summary>
+    public void SetMothsFlag(bool on) { if (IsOwner && mothsOn.Value != on) mothsOn.Value = on; }
+
+    /// <summary>(Host -> người bị bám) Bật / tắt lớp bướm che màn hình ở máy người đó.</summary>
+    [Rpc(SendTo.Owner)]
+    public void MothRpc(bool on)
+    {
+        PlayerMotor me = FindFirstObjectByType<PlayerMotor>();
+        if (me != null) MothCover.Set(me.gameObject, on);
+    }
+
+    /// <summary>(Bất kỳ ai -> host) Bướm trên mặt người này vừa bị phủi đi (tự phủi hoặc đồng đội gỡ giùm).</summary>
+    [Rpc(SendTo.Server, RequireOwnership = false)]
+    public void BrushMothsRpc() => LampMoth.BrushOff(OwnerClientId);
     private bool insideView;
     private Color shownColor = Color.clear;
     private Vector3 lastPos, velS;
@@ -72,6 +95,8 @@ public class NetPlayerAvatar : NetworkBehaviour
     public string PlayerName => playerName.Value.ToString();
     public string AuthId => authId.Value.ToString();
     public bool IsDead => dead.Value;
+    /// <summary>Đang ngồi (bit 0 của poseFlags, owner gửi).</summary>
+    public bool IsCrouching => (poseFlags.Value & 1) != 0;
     public bool IsHidden => hidden.Value;
     public int HideSpotId => hideSpotId.Value;
     public bool IsBleeding => bleeding.Value;
@@ -89,6 +114,28 @@ public class NetPlayerAvatar : NetworkBehaviour
     public bool BiscuitEaten => biscuitEaten.Value;
     /// <summary>Xác / cái bánh đang nằm trên sàn (null nếu chưa có hoặc đã bị ăn).</summary>
     public Transform CorpseTransform => corpse != null ? corpse.transform : null;
+
+    // ================================================================ Chat (ChatSystem)
+
+    /// <summary>Nhãn tên trên đầu (bong bóng chat nằm ngay trên nó).</summary>
+    public Transform NameTagTransform => nameTag != null ? nameTag.transform : null;
+
+    private ChatSpeaker chat;
+    private ChatSpeaker Chat => chat != null ? chat : chat = GetComponent<ChatSpeaker>();
+
+    /// <summary>(Owner) Gửi câu chat tới mọi máy, kể cả máy mình.</summary>
+    public void SendChat(string text)
+    {
+        if (!IsOwner || !IsSpawned) return;
+        ChatRpc(new FixedString512Bytes(text));
+    }
+
+    [Rpc(SendTo.Everyone)]
+    private void ChatRpc(FixedString512Bytes text) => ChatSystem.Deliver(this, text.ToString());
+
+    /// <summary>Đang nói (giọng Vivox hoặc đang đọc câu chat) + độ to để model há miệng.</summary>
+    private bool TalkingNow => ProximityVoice.IsSpeaking(AuthId) || (Chat != null && Chat.Speaking);
+    private float VoiceNow => Mathf.Max(ProximityVoice.IsSpeaking(AuthId) ? ProximityVoice.Level(AuthId) : 0f, Chat != null ? Chat.Level : 0f);
 
     /// <summary>(Đồng đội) Vừa ăn cái bánh của người này.</summary>
     [Rpc(SendTo.Owner)]
@@ -226,6 +273,7 @@ public class NetPlayerAvatar : NetworkBehaviour
     public override void OnNetworkSpawn()
     {
         AllAvatars.Add(this);
+        if (!IsOwner) MothBrushTarget.Ensure(this); // gỡ Bướm Đèn giùm người này (nhìn vào họ, bấm E)
         // Host: capsule của client là một mục tiêu cho quái
         if (IsServer && !IsOwner && !TryGetComponent(out RemotePlayerTarget _)) gameObject.AddComponent<RemotePlayerTarget>();
 
@@ -404,11 +452,11 @@ public class NetPlayerAvatar : NetworkBehaviour
         if (Time.time - PlayerAnimEvents.LastScrubTime < 0.25f) flags |= 4;
         if (flags != poseFlags.Value) poseFlags.Value = flags;
         if (rig != null) rig.Dead = d; // máy mình không thấy model nhưng vẫn chạy animation chết để đúc xác
-        if (rig != null) { rig.Lookable = !d && !hid; rig.Talking = !d && ProximityVoice.IsSpeaking(AuthId); } // người khác liếc nhìn mình, ưu tiên khi mình đang nói
+        if (rig != null) { rig.Lookable = !d && !hid; rig.Talking = !d && TalkingNow; } // người khác liếc nhìn mình, ưu tiên khi mình đang nói
 
         // [N] hí (emote)
         var kb = UnityEngine.InputSystem.Keyboard.current;
-        if (kb != null && kb.nKey.wasPressedThisFrame && !d && !PauseMenu.IsOpen && !PlayerHiding.PlayerIsHidden)
+        if (kb != null && kb.nKey.wasPressedThisFrame && !d && !PauseMenu.IsOpen && !PlayerHiding.PlayerIsHidden && !ChatSystem.Typing)
             PlayerAnimEvents.Fire(AvatarAction.Emote);
     }
 
@@ -441,7 +489,7 @@ public class NetPlayerAvatar : NetworkBehaviour
 
         if (voiceDot != null)
         {
-            bool talking = visible && ProximityVoice.IsSpeaking(AuthId);
+            bool talking = visible && TalkingNow;
             voiceDot.enabled = talking;
             if (talking && dotMat != null)
             {
@@ -476,8 +524,8 @@ public class NetPlayerAvatar : NetworkBehaviour
         rig.Scrubbing = (f & 4) != 0;
         rig.Pitch = pitch.Value;
         rig.Dead = dead.Value;
-        rig.Talking = visible && !dead.Value && ProximityVoice.IsSpeaking(AuthId);
-        rig.Voice = rig.Talking ? ProximityVoice.Level(AuthId) : 0f;
+        rig.Talking = visible && !dead.Value && TalkingNow;
+        rig.Voice = rig.Talking ? VoiceNow : 0f;
         rig.Lookable = visible && !dead.Value;
         PickableItem held = heldItemId.Value >= 0 ? WorldRegistry.Get<PickableItem>(WorldRegistry.Kind.Item, heldItemId.Value) : null;
         rig.Style = held != null && held.gameObject.activeSelf && rig.Holds(held.transform) ? HorseAvatarRig.StyleFor(held) : HoldStyle.None;

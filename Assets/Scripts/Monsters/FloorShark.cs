@@ -59,6 +59,9 @@ public class FloorShark : MonsterBase
     public Transform Model => model;
     public bool Surfaced => state == State.Chase || state == State.Bite;
 
+    /// <summary>Chỉ đánh được khi trồi lên (đang lao / đớp); lặn dưới sàn thì búa chỉ gõ vào ván.</summary>
+    public override bool CanBeHit => Surfaced;
+
     public override float ThreatLevel => state switch
     {
         State.Chase => 1f,
@@ -96,6 +99,7 @@ public class FloorShark : MonsterBase
         base.Start();
         // Bơi dưới sàn: không né (và không bị kẹt bởi) quái khác đứng trên mặt đất
         agent.obstacleAvoidanceType = ObstacleAvoidanceType.NoObstacleAvoidance;
+        wantedGoal = transform.position; // chưa có đích: không để TryTunnel chui tường về gốc toạ độ (0,0,0)
         EnterRoam();
     }
 
@@ -266,7 +270,7 @@ public class FloorShark : MonsterBase
         biteDone = true;
         Play("Bite", biteClip);
         if (debris != null) debris.Emit(25);
-        if (DistanceToPlayer <= biteDistance + 0.8f)
+        if (DistanceToPlayer <= biteDistance + 0.8f && ClearPathToTarget(0.4f)) // không cắn xuyên tường
             HurtPlayer(biteDamage, "Dragged under the floorboards by the Land Shark");
         timer = 0.35f; // phần còn lại của clip (lắc đầu) rồi lặn
     }

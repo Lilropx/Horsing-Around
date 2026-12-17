@@ -12,7 +12,7 @@ public class CoffeeMachine : Interactable
     {
         if (Time.time < readyAt) return;
         readyAt = Time.time + cooldown;
-        AudioLibrary.PlayAt("Lobby/Coffee", transform.position, 0.8f, 8f, ProceduralAudio.Drip, 0.05f);
+        NetSfx.Shared("Lobby/Coffee", "Drip", transform.position, 0.8f, 8f, 0.05f);
         PlayerMotor me = FindFirstObjectByType<PlayerMotor>();
         if (me != null && me.TryGetComponent(out SanitySystem sanity)) sanity.Restore(1000f);
         if (ScreenOverlay.Instance != null) ScreenOverlay.Instance.Toast("Ahh, fresh coffee. Nerves steady again.", 2.5f);

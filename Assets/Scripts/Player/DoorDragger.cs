@@ -17,6 +17,7 @@ public class DoorDragger : MonoBehaviour
     /// <summary>Đang nhìn vào cửa hoặc nắm cửa (PlayerInteract không dùng chuột trái cho dụng cụ).</summary>
     public static bool Blocking => IsDragging || aimed != null;
 
+    public static bool CanGrab(DragDoor door) => door != null && aimed == door;
     private static DragDoor aimed;
     private DragDoor dragging;
     private float grabDistance;
@@ -30,7 +31,7 @@ public class DoorDragger : MonoBehaviour
         mask = LayerMask.GetMask("Interactable", "Default");
     }
 
-    private void OnDisable() => Release();
+    private void OnDisable() { Release(); aimed = null; }
 
     private void Update()
     {

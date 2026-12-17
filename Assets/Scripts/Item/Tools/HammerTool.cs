@@ -40,7 +40,21 @@ public class HammerTool : UsableItem
 
     protected override void OnUse()
     {
-        if (!TryAim(out RaycastHit hit))
+        // Đánh quái (kiểu R.E.P.O.): búa thường 15 / ProStrike 22 / búa tạ 35, choáng 0,9 / 1 / 2 giây
+        bool gotRay = TryAim(out RaycastHit hit);
+        // MonsterHits.Find tự loại quái bị tường / đồ đạc chắn (tia ngắm thường tính cả trigger nên không dùng để so)
+        if (Aim != null && MonsterHits.Find(Aim.position, Aim.forward, useRange + 0.35f, out Component monster, out Vector3 mp))
+        {
+            float dmg = canDriveNails ? (nailHitsPerSwing > 1 ? 22f : 15f) : 35f;
+            float stun = canDriveNails ? (nailHitsPerSwing > 1 ? 1f : 0.9f) : 2f;
+            MonsterHits.Hit(monster, dmg, Aim.position, stun);
+            ToolSwingFx.Burst(mp, -Aim.forward, !canDriveNails);
+            NetSfx.Player(PlayerSfx.HammerHit, mp, 1f, 16f, 0.12f);
+            onHit.Invoke();
+            return;
+        }
+
+        if (!gotRay)
         {
             onMiss.Invoke();
             return;
@@ -62,7 +76,7 @@ public class HammerTool : UsableItem
 
         IDamageable target = col.GetComponentInParent<IDamageable>();
         if (target != null) NetWorld.Damage(target, damage, hit.point, Aim.forward); // ván / tường tự phát tiếng riêng
-        else PlayerSfx.Play(PlayerSfx.HammerHit, hit.point, 0.8f, 14f, 0.12f);
+        else NetSfx.Player(PlayerSfx.HammerHit, hit.point, 0.8f, 14f, 0.12f);
 
         Rigidbody rb = hit.rigidbody;
         if (rb != null && !rb.isKinematic)

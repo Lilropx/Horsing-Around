@@ -38,11 +38,14 @@ public class InventorySlotUI : MonoBehaviour
         shownItem = item;
         active = isActive;
 
-        bool hasIcon = item != null && item.icon != null;
+        Sprite art = item != null ? item.icon : null;
+        if (item != null && art == null && item.name.StartsWith("LightBulb"))
+            art = Resources.Load<Sprite>("CrewGear/Bulb");
+        bool hasIcon = art != null;
         if (icon != null)
         {
             icon.enabled = hasIcon;
-            if (hasIcon) icon.sprite = item.icon;
+            if (hasIcon) icon.sprite = art;
         }
         if (nameText != null)
         {
@@ -51,7 +54,35 @@ public class InventorySlotUI : MonoBehaviour
         }
     }
 
-    private void Awake() => Apply(0f);
+    private void Awake()
+    {
+        background.type = frame.type = Image.Type.Simple;
+        background.sprite = Resources.Load<Sprite>("CrewGear/Pouch");
+        frame.sprite = Resources.Load<Sprite>("CrewGear/Rim");
+        backgroundNormal = backgroundActive = Color.white;
+        frameNormal = Color.clear;
+        frameActive = new Color32(255,182,48,255);
+        numberNormal = new Color32(52,32,18,255);
+        numberText.font = TMP_Settings.defaultFontAsset;
+        numberText.fontSize = 19;
+        numberText.fontStyle = FontStyles.Bold;
+        numberText.alignment = TextAlignmentOptions.Center;
+        Place(numberText.rectTransform, -22, 36, 22);
+        Place(icon.rectTransform, 14, 64, 51);
+        Place(nameText.rectTransform, 14, 72, 50);
+        nameText.enableAutoSizing = true;
+        nameText.fontSizeMin = 10;
+        nameText.fontSizeMax = 18;
+        activeScale = 1.07f;
+        Apply(0f);
+    }
+
+    private static void Place(RectTransform rt, float y, float width, float height)
+    {
+        rt.anchorMin = rt.anchorMax = rt.pivot = Vector2.one * .5f;
+        rt.sizeDelta = new Vector2(width, height);
+        rt.anchoredPosition = new Vector2(0,y);
+    }
 
     private void Update()
     {
@@ -75,6 +106,6 @@ public class InventorySlotUI : MonoBehaviour
         transform.localScale = Vector3.one * (Mathf.Lerp(1f, activeScale, t) + pop);
         if (frame != null) frame.color = Color.Lerp(frameNormal, frameActive, t);
         if (background != null) background.color = Color.Lerp(backgroundNormal, backgroundActive, t);
-        if (numberText != null) numberText.color = Color.Lerp(numberNormal, frameActive, t);
+        if (numberText != null) numberText.color = numberNormal;
     }
 }

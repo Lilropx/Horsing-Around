@@ -26,8 +26,11 @@ public class MainMenu : MonoBehaviour
     private readonly Stack<GameObject> history = new Stack<GameObject>();
     private GameObject current;
 
+    private TruckConsole console;
+
     private void Start()
     {
+        console = gameObject.AddComponent<TruckConsole>();
         Time.timeScale = 1f;
         Cursor.lockState = CursorLockMode.None;
         Cursor.visible = true;
@@ -39,6 +42,7 @@ public class MainMenu : MonoBehaviour
         if (mainPanel != null && GetComponent<MultiplayerMenu>() == null)
             gameObject.AddComponent<MultiplayerMenu>().Init(this, mainPanel);
 
+        if (mainPanel != null) CrewMenuButton.Apply(mainPanel);
         history.Clear();
         Show(mainPanel);
     }
@@ -54,6 +58,7 @@ public class MainMenu : MonoBehaviour
     {
         // Esc = Back (trừ khi đang chờ bấm phím mới trong Controls)
         Keyboard kb = Keyboard.current;
+        if (console.Visible) { if (kb != null && kb.escapeKey.wasPressedThisFrame && !RebindRow.IsRebinding) console.Back(); return; }
         if (kb != null && kb.escapeKey.wasPressedThisFrame && !RebindRow.IsRebinding && history.Count > 0)
             Back();
     }
@@ -68,6 +73,7 @@ public class MainMenu : MonoBehaviour
     public void OpenPanel(GameObject panel)
     {
         if (panel == null || panel == current) return;
+        if (panel.name == "SettingsPanel") { console.OpenSettings(null); return; }
         if (current != null) history.Push(current);
         Show(panel);
     }
@@ -78,7 +84,9 @@ public class MainMenu : MonoBehaviour
         Show(history.Count > 0 ? history.Pop() : mainPanel);
     }
 
-    public void Quit()
+    public void Quit() => console.ConfirmQuit(null, QuitConfirmed);
+
+    private void QuitConfirmed()
     {
         GameSettings.Save();
 #if UNITY_EDITOR
@@ -101,8 +109,7 @@ public class MainMenu : MonoBehaviour
         // Chọn nút đầu tiên để điều khiển bằng bàn phím / tay cầm
         if (EventSystem.current != null && panel != null)
         {
-            Selectable first = panel.GetComponentInChildren<Selectable>();
-            EventSystem.current.SetSelectedGameObject(first != null ? first.gameObject : null);
+            MenuNavigationFocus.Enter(panel);
         }
     }
 

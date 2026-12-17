@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using System.Reflection;
 using Unity.Collections;
 using Unity.Netcode;
@@ -46,12 +46,15 @@ public class NetMonsterProxy : NetworkBehaviour
     private Transform visualModel;
     private Animator visualAnimator;
     private bool animatorHasSpeed;
+    private RoachRig roachRig;
     private AudioSource voice;
     private readonly Dictionary<string, AudioClip> clips = new Dictionary<string, AudioClip>();
 
     public MonsterBase Target => target;
     public string Kind => kind.Value.ToString();
     public string PetPrompt => petPrompt.Value.ToString();
+    /// <summary>Tư thế / trạng thái quái (NetPose của host khi không có Animator) - cho script hiển thị (IProxyVisual).</summary>
+    public int Pose => animState.Value;
 
     /// <summary>Mức đe doạ đối với người chơi có client id này (ChaseIndicator của client).</summary>
     public float ThreatFor(ulong clientId) => awake.Value && targetClient.Value == clientId ? threat.Value : 0f;
@@ -113,15 +116,17 @@ public class NetMonsterProxy : NetworkBehaviour
             int h = targetAnimator.GetCurrentAnimatorStateInfo(0).fullPathHash;
             if (h != animState.Value) animState.Value = h;
         }
+        else if (target.NetPose != animState.Value) animState.Value = target.NetPose;
         if (target.IsStunnedByItem != stunned.Value) stunned.Value = target.IsStunnedByItem;
         float th = target.enabled ? target.ThreatLevel : 0f;
         if (Mathf.Abs(th - threat.Value) > 0.02f) threat.Value = th;
         ulong tc = target.Target != null && !target.Target.IsLocal ? target.Target.ClientId
                  : target.Target != null ? NetworkManager.LocalClientId : ulong.MaxValue;
         if (tc != targetClient.Value) targetClient.Value = tc;
-        if (target is BakerCat cat)
+        string prompt = target is BakerCat cat ? cat.PetPrompt : target is SheetLurker lurker ? lurker.PullPrompt : null;
+        if (prompt != null)
         {
-            var p = new FixedString64Bytes(cat.PetPrompt);
+            var p = new FixedString64Bytes(prompt);
             if (!p.Equals(petPrompt.Value)) petPrompt.Value = p;
         }
     }
@@ -161,13 +166,28 @@ public class NetMonsterProxy : NetworkBehaviour
         if (c != null) voice.PlayOneShot(c, volume);
     }
 
+    /// <summary>(Client) Đánh trúng quái bằng búa / đồ ném - host trừ máu + choáng.</summary>
+    [Rpc(SendTo.Server)]
+    public void HitRpc(float damage, Vector3 from, float stun, RpcParams rpcParams = default)
+    {
+        PlayerTarget who = PlayerTarget.ForClient(rpcParams.Receive.SenderClientId);
+        if (who == null || !who.IsAlive || target == null) return;
+        if ((who.Position - target.transform.position).sqrMagnitude > 6f * 6f) return; // chặn gói tin bất thường (đánh từ xa)
+        target.TakeHit(Mathf.Min(damage, 40f), from, Mathf.Min(stun, 2.5f));
+    }
+
+    /// <summary>Hình quái ở máy này (client) - để búa tìm mục tiêu theo khung bao.</summary>
+    public GameObject VisualObject => visual;
+
     /// <summary>(Client) Vuốt mèo.</summary>
     [Rpc(SendTo.Server)]
     public void PetRpc(RpcParams rpcParams = default)
     {
-        if (!(target is BakerCat cat)) return;
         PlayerTarget who = PlayerTarget.ForClient(rpcParams.Receive.SenderClientId);
         if (who == null || !who.IsAlive) return;
+        if (target is GiantRoach roach) { roach.Provoke(who); return; }
+        if (target is SheetLurker lurker) { lurker.PullFree(who); return; } // kéo đồng đội ra khỏi tấm phủ
+        if (!(target is BakerCat cat) || cat.IsKneading) return; // đang nhào người khác: không đổi người
         cat.SetTarget(who); // mèo quay sang người vừa vuốt
         cat.Pet();
     }
@@ -215,7 +235,12 @@ public class NetMonsterProxy : NetworkBehaviour
         presence.ConfigureProxy(k, () => awake.Value && visible.Value, () => threat.Value);
         presence.Setup(1f, k == "Shade");
 
-        if (k == "BakerCat") AddPetTarget();
+        if (k == "BakerCat" || k == "GiantRoach" || k == "SheetLurker") AddPetTarget();
+        if (k == "GiantRoach")
+        {
+            Transform m = visual.transform.Find("Model");
+            roachRig = (m != null ? m.gameObject : visual).AddComponent<RoachRig>();
+        }
     }
 
     /// <summary>Lấy mọi AudioClip mà script của quái tham chiếu (để phát lại theo tên).</summary>
@@ -279,7 +304,7 @@ public class NetMonsterProxy : NetworkBehaviour
     }
 
     private static bool ShouldStrip(Component c) =>
-        c is MonoBehaviour || c is NavMeshAgent || c is NavMeshObstacle || c is Rigidbody ||
+        (c is MonoBehaviour && !(c is IProxyVisual)) || c is NavMeshAgent || c is NavMeshObstacle || c is Rigidbody ||
         c is Collider || c is AudioSource || c is Joint;
 
     private static bool IsRequiredByOther(Component c, Component[] all)
@@ -311,6 +336,7 @@ public class NetMonsterProxy : NetworkBehaviour
         }
         if (proxyStars != null) proxyStars.Showing = stunned.Value && visible.Value;
         if (visual.activeSelf != visible.Value) visual.SetActive(visible.Value);
+        if (roachRig != null) roachRig.Pose = animState.Value;
         if (visualModel != null)
         {
             Vector3 p = visualModel.localPosition;

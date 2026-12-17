@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -28,6 +28,35 @@ public abstract class PlayerTarget : MonoBehaviour
     public abstract Vector3 EyePosition { get; }
     public abstract Vector3 ViewForward { get; }
     public abstract float Sanity01 { get; }
+    /// <summary>Đang ngồi / đi khẽ (tầm nhìn của quái thu hẹp, phải nhìn lâu hơn mới phát hiện - MonsterBase.Sees).</summary>
+    public abstract bool IsCrouching { get; }
+
+    /// <summary>Đang cầm cây lau (quét tan Bụi Bông).</summary>
+    public bool HoldsMop
+    {
+        get
+        {
+            if (IsLocal)
+            {
+                PlayerInteract pi = GetComponent<PlayerInteract>();
+                GameObject held = pi != null ? pi.HeldObject : null;
+                return held != null && held.GetComponent<MopTool>() != null;
+            }
+            if (TryGetComponent(out NetPlayerAvatar a) && a.HeldItemId >= 0)
+            {
+                PickableItem it = WorldRegistry.Get<PickableItem>(WorldRegistry.Kind.Item, a.HeldItemId);
+                return it != null && it.GetComponent<MopTool>() != null;
+            }
+            return false;
+        }
+    }
+
+    /// <summary>(Host) Bướm Đèn bám / rời mặt người này: bật lớp che màn hình ở máy của họ.</summary>
+    public void SetMoths(bool on)
+    {
+        if (IsLocal) MothCover.Set(gameObject, on);
+        else if (TryGetComponent(out NetPlayerAvatar a) && a.IsSpawned) a.MothRpc(on);
+    }
 
     public Vector3 Position => transform.position;
     public Vector3 Forward => Vector3.ProjectOnPlane(transform.forward, Vector3.up).normalized;

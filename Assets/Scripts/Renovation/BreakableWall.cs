@@ -79,6 +79,7 @@ public class BreakableWall : MonoBehaviour, IDamageable
     private void Start()
     {
         if (reward > 0) RenovationManager.RegisterTask(reward);
+        TaskTell.Add(gameObject, TaskTell.Kind.Crumbs, () => !IsBroken); // vụn vữa rơi từ tường nứt
     }
 
     public void TakeDamage(float amount, Vector3 point, Vector3 direction)

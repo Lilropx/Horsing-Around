@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Events;
 
@@ -18,7 +18,7 @@ using UnityEngine.Events;
 /// </summary>
 public class BlindWorker : MonsterBase
 {
-    private enum State { Patrol, Investigate, Lunge, Listen, Sabotage }
+    private enum State { Patrol, Investigate, Lunge, Listen, Sabotage, Search }
     private enum SabotageKind { None, BreakWindow, StealItem, CarryItem }
 
     [Header("Tốc độ")]
@@ -130,8 +130,85 @@ public class BlindWorker : MonsterBase
         State.Lunge => 1f,
         State.Investigate => 0.55f,
         State.Listen => 0.5f,
+        State.Search => 0.5f,
         _ => 0f,
     };
+
+    // ================================================================ AI nâng cấp
+    //  - Nín nghe: đi điều tra tới cách nguồn âm ~4 m thì đứng im (không tiếng bước, không ậm ừ) nghe ngóng; lúc này tai thính
+    //    hơn (lao tới tiếng người chơi trong lungeTriggerDistance x1.4).
+    //  - Quen trò dụ: điều tra tiếng KHÔNG phải của người chơi (đồ ném, mèo...) mà chẳng thấy ai -> nhớ chỗ đó; bị lừa 2 lần
+    //    trong vòng 4 m / 90 giây thì lờ hẳn tiếng không phải người chơi ở khu đó.
+    //  - Lục tìm: điều tra / lao theo tiếng người chơi mà hụt -> lục 2 điểm khuất quanh đó rồi mới đi tuần lại.
+    //  - Đạo diễn (Nudge): đang đi tuần thì "nghe loáng thoáng" và đi chậm về khu đó.
+
+    private const float FreezeDistance = 4f;
+    private const float ListenHearingBoost = 1.4f;
+    private const float FooledRadius = 4f;
+    private const float FooledMemory = 90f;
+    private const int FooledLimit = 2;
+    private const int SearchPoints = 2;
+
+    private bool investigatingPlayer;   // lần điều tra / lao tới hiện tại là do tiếng người chơi
+    private readonly List<(Vector3 pos, float at)> fooled = new List<(Vector3, float)>();
+    private int searchLeft;
+    private bool searchPausing;
+
+    /// <summary>Số lần bị lừa gần đây quanh điểm này (debug / kiểm thử).</summary>
+    public int FooledNear(Vector3 p)
+    {
+        int n = 0;
+        fooled.RemoveAll(x => Time.time - x.at > FooledMemory);
+        foreach (var f in fooled) if ((f.pos - p).sqrMagnitude <= FooledRadius * FooledRadius) n++;
+        return n;
+    }
+
+    /// <summary>Xuất hiện lại chỗ khác: vứt đồ đang vác, đi tuần lại từ đó.</summary>
+    protected override void OnRelocated(Vector3 floorPoint)
+    {
+        DropCarried();
+        base.OnRelocated(floorPoint);
+        investigatingPlayer = false;
+        EnterPatrol();
+    }
+
+    protected override void OnNudged(Vector3 area)
+    {
+        if (state != State.Patrol || grabbing) return; // đang bận: dùng ở lần chọn điểm đi tuần sau
+        TakeNudge(out _);
+        investigatingPlayer = false;
+        EnterInvestigate(area, 3f); // tiếng nhỏ: đi chậm, chưa lao
+    }
+
+    private void EnterSearch()
+    {
+        state = State.Search;
+        SetStateName("Search");
+        searchLeft = SearchPoints;
+        searchPausing = false;
+        agent.speed = patrolSpeed * 1.4f;
+        MoveTo(SearchPointNear(noiseTarget, 6f));
+    }
+
+    private void UpdateSearch(float dt)
+    {
+        if (searchPausing)
+        {
+            stateTimer -= dt;
+            if (stateTimer > 0f) return;
+            searchPausing = false;
+            if (--searchLeft <= 0) { EnterPatrol(); return; }
+            MoveTo(SearchPointNear(noiseTarget, 6f));
+            return;
+        }
+        if (HasArrived(0.5f))
+        {
+            searchPausing = true;
+            stateTimer = 1.2f;
+            Stop();
+            if (Random.value < 0.5f) Play("Sniff", sniffClip);
+        }
+    }
 
     protected override void Awake()
     {
@@ -176,6 +253,7 @@ public class BlindWorker : MonsterBase
             case State.Lunge: UpdateLunge(dt); break;
             case State.Listen: UpdateListen(dt); break;
             case State.Sabotage: UpdateSabotage(); break;
+            case State.Search: UpdateSearch(dt); break;
         }
 
         UpdateMud();
@@ -235,7 +313,9 @@ public class BlindWorker : MonsterBase
 
     private void UpdateInvestigate()
     {
-        if (HasArrived(0.6f)) EnterListen();
+        // Tới gần nguồn âm thì khựng lại nín nghe (người chơi gần đó phải nín thở)
+        bool close = agent.isOnNavMesh && !agent.pathPending && agent.remainingDistance <= FreezeDistance;
+        if (HasArrived(0.6f) || (close && investigatingPlayer)) EnterListen();
     }
 
     private void EnterLunge(Vector3 target)
@@ -273,7 +353,13 @@ public class BlindWorker : MonsterBase
         if (stateTimer > 0f) return;
         // Đã nghe ngóng ngay tại cái tủ có người trốn mà không thấy gì: bỏ cuộc, lờ tiếng ồn quanh tủ đó một lúc
         if (TargetHidden && TargetSpot != null && Vector3.Distance(transform.position, TargetSpot.ExitPosition) < 4f)
+        {
             GiveUpOnHidden(25f);
+            EnterPatrol();
+            return;
+        }
+        if (investigatingPlayer) { investigatingPlayer = false; EnterSearch(); return; } // hụt người chơi: lục quanh
+        fooled.Add((noiseTarget, Time.time)); // tiếng dụ / tiếng lạ mà chẳng có ai: nhớ là bị lừa ở đây
         EnterPatrol();
     }
 
@@ -292,8 +378,17 @@ public class BlindWorker : MonsterBase
         // Đang đi phá thì lờ tiếng nhỏ
         if (state == State.Sabotage && e.radius < sabotageIgnoreBelow && !fromPlayer) return;
 
-        if (fromPlayer && !TargetHidden && Vector3.Distance(transform.position, e.position) <= lungeTriggerDistance)
+        // Quen trò dụ: khu này đã bị lừa đủ lần -> lờ tiếng không phải người chơi
+        if (!fromPlayer && FooledNear(e.position) >= FooledLimit)
         {
+            if (logStateChanges) Debug.Log($"[BlindWorker] lờ tiếng dụ ở {e.position} (đã bị lừa {FooledNear(e.position)} lần)", this);
+            return;
+        }
+
+        float lungeRange = state == State.Listen ? lungeTriggerDistance * ListenHearingBoost : lungeTriggerDistance;
+        if (fromPlayer && !TargetHidden && Vector3.Distance(transform.position, e.position) <= lungeRange)
+        {
+            investigatingPlayer = true;
             EnterLunge(e.position);
             return;
         }
@@ -306,6 +401,7 @@ public class BlindWorker : MonsterBase
             return;
         }
 
+        investigatingPlayer = fromPlayer;
         EnterInvestigate(e.position, e.radius);
     }
 
@@ -496,7 +592,7 @@ public class BlindWorker : MonsterBase
 
     protected override void OnRepelled(RepelKind kind, Vector3 from, float duration)
     {
-        if (grabbing) { StopAllCoroutines(); grabbing = false; } // đang vươn tay chộp: hụt
+        if (grabbing) { StopAllCoroutines(); grabbing = false; smashing = false; } // đang vươn tay chộp: hụt (dừng cả cú đập kính dở)
         if (state != State.Sabotage) EnterPatrol();
     }
 

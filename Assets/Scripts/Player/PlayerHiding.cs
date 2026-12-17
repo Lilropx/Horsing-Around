@@ -1,4 +1,4 @@
-using UnityEngine;
+﻿using UnityEngine;
 using UnityEngine.Events;
 
 /// <summary>
@@ -50,6 +50,16 @@ public class PlayerHiding : MonoBehaviour
         health = GetComponent<PlayerHealth>();
         restraint = GetComponent<PlayerRestraint>();
         if (TryGetComponent(out PlayerLook look) && look.cam != null) cam = look.cam.transform;
+        if (!TryGetComponent(out ClosetDread _)) gameObject.AddComponent<ClosetDread>(); // trốn quá lâu: Shade lôi đi
+    }
+
+    /// <summary>Quái nhớ tủ giật cửa (ClosetSearch / tin Unhide từ host): bị lôi ra ngoài (quái khựng lại 1,5 giây: chạy ngay!).</summary>
+    public void ForceOut()
+    {
+        if (!IsHidden) return;
+        HidingSpot s = spot;
+        Leave();
+        s.Rattle(1f);
     }
 
     private void OnDestroy()
@@ -65,7 +75,7 @@ public class PlayerHiding : MonoBehaviour
 
         spot = target;
         spot.Occupied = true;
-        PlayerSfx.Play(PlayerSfx.HideIn, target.transform.position + Vector3.up, 0.8f, 12f);
+        NetSfx.Player(PlayerSfx.HideIn, target.transform.position + Vector3.up, 0.8f, 12f);
         enteredAt = Time.time;
 
         // PlayerInteract sắp bị tắt: xoá viền highlight + dòng nhắc nó đang hiện
@@ -106,7 +116,7 @@ public class PlayerHiding : MonoBehaviour
         HidingSpot s = spot;
         spot = null;
         s.Occupied = false;
-        PlayerSfx.Play(PlayerSfx.HideOut, s.transform.position + Vector3.up, 0.8f, 12f);
+        NetSfx.Player(PlayerSfx.HideOut, s.transform.position + Vector3.up, 0.8f, 12f);
 
         transform.position = s.ExitPosition + Vector3.up * standOffset;
         if (controller != null) controller.enabled = true;

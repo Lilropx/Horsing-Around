@@ -16,11 +16,30 @@ public class LobbyDirector : MonoBehaviour
     {
         public int seed;
         public float difficulty;
-        public string House => GameSession.HouseName(seed);
+        /// <summary>Căn nhà cốt truyện (LevelPlan, 1..10); 0 = hợp đồng tự do.</summary>
+        public int level;
+        public LevelPlan.Recipe Recipe => LevelPlan.Get(level);
+        public string House => Recipe?.house ?? GameSession.HouseName(seed);
         public string Danger => difficulty < 0.25f ? "LOW" : difficulty < 0.5f ? "MEDIUM" : "HIGH";
         /// <summary>Ước tính (tiền thật = tổng nhiệm vụ của căn nhà sinh ra).</summary>
-        public int EstimatedPay => Mathf.RoundToInt((110f + difficulty * 420f) / 10f) * 10;
+        public int EstimatedPay => Recipe != null ? Recipe.pay : Mathf.RoundToInt((110f + difficulty * 420f) / 10f) * 10;
     }
+
+    /// <summary>
+    /// Lượt chơi vô hạn: chỉ có MỘT hợp đồng = level kế tiếp (LevelPlan), không chọn độ khó. Các tờ còn lại trên bảng ẩn đi.
+    /// Xe tải là trạm nghỉ giữa 2 level: mua đồ ở HauntMart rồi kéo cần lái tiếp.
+    /// </summary>
+    private void MakeContracts()
+    {
+        var rng = new System.Random(System.Environment.TickCount ^ (GameSession.JobsDone * 7919));
+        LevelPlan.Recipe next = LevelPlan.Get(GameSession.NextLevel);
+        for (int i = 0; i < Contracts.Length; i++)
+            Contracts[i] = new Contract { seed = rng.Next() & 0x7FFFFFFF, difficulty = next.difficulty, level = next.number };
+        Selected = 0;
+    }
+
+    /// <summary>Chỉ tờ hợp đồng đầu tiên còn dùng.</summary>
+    private const int ActiveCards = 1;
 
     public static LobbyDirector Instance { get; private set; }
 
@@ -44,9 +63,7 @@ public class LobbyDirector : MonoBehaviour
         if (GetComponent<TruckDriveLoop>() == null) gameObject.AddComponent<TruckDriveLoop>();
         // Laptop cửa hàng HauntMart trên bàn (giữa radio và máy cà phê)
         ShopComputer.Create(transform, new Vector3(-1.1f, 0.75f, 4.6f), Vector3.right);
-        var rng = new System.Random(System.Environment.TickCount ^ (GameSession.JobsDone * 7919));
-        for (int i = 0; i < Contracts.Length; i++)
-            Contracts[i] = new Contract { seed = rng.Next() & 0x7FFFFFFF, difficulty = Tiers[i] + (float)rng.NextDouble() * 0.08f };
+        MakeContracts();
     }
 
     private void OnDestroy()
@@ -60,11 +77,13 @@ public class LobbyDirector : MonoBehaviour
         // Xe tải không có nhiệm vụ: ẩn bảng nhiệm vụ của HUD
         QuestHUD hud = FindFirstObjectByType<QuestHUD>();
         if (hud != null) hud.gameObject.SetActive(false);
-        if (cards != null) for (int i = 0; i < cards.Length; i++) if (cards[i] != null) cards[i].Init(this, i);
+        if (cards != null)
+            for (int i = 0; i < cards.Length; i++)
+                if (cards[i] != null) { cards[i].Init(this, i); cards[i].gameObject.SetActive(i < ActiveCards); }
         Refresh();
         if (ScreenOverlay.Instance != null)
-            ScreenOverlay.Instance.Toast(NetWorld.IsClient ? "Welcome aboard! Vote on a contract - the host pulls the lever."
-                                                           : "Pick a contract on the board, then pull the lever to drive", 5f);
+            ScreenOverlay.Instance.Toast(NetWorld.IsClient ? $"Welcome aboard! Next job: level {GameSession.NextLevel} - the host pulls the lever."
+                                                           : $"Next job: level {GameSession.NextLevel}. Shop on the laptop, then pull the lever to drive", 5f);
     }
 
     private void Update()
@@ -80,13 +99,15 @@ public class LobbyDirector : MonoBehaviour
     public void Select(int index)
     {
         if (index < 0 || index >= Contracts.Length || driving) return;
+        Vector3 clickAt = cards != null && index < cards.Length && cards[index] != null ? cards[index].transform.position : transform.position;
         if (NetWorld.IsClient)
         {
+            NetSfx.Player(PlayerSfx.LightSwitch, clickAt, 0.6f, 8f);
             NetWorld.RequestLobbySelect(index);
             return;
         }
         Selected = index;
-        PlayerSfx.Play(PlayerSfx.LightSwitch, cards != null && index < cards.Length && cards[index] != null ? cards[index].transform.position : transform.position, 0.6f, 8f);
+        NetSfx.Player(PlayerSfx.LightSwitch, clickAt, 0.6f, 8f);
         Refresh();
         NetWorld.BroadcastLobbyState(); // host: client thấy cùng lựa chọn
     }
@@ -105,11 +126,13 @@ public class LobbyDirector : MonoBehaviour
         Contract c = Current;
         TruckDriveLoop.Instance?.Accelerate();
         GameSession.LevelNumber = GameSession.JobsDone + GameSession.JobsFailed + 1;
-        GameSession.JobLevel = GameSession.JobsDone + 1; // tiến trình chỉ tăng khi làm xong việc
+        GameSession.ActiveLevel = c.level;
+        // Loại việc: căn nhà cốt truyện tự quyết (LevelPlan); việc tự do theo số căn cốt truyện đã xong
+        GameSession.JobLevel = LevelPlan.JobLevelFor(Mathf.Max(1, c.level));
         GameSession.DeathsThisHouse = 0;
         if (NetSession.InSession)
         {
-            NetSession.StartJob(c.seed, c.difficulty, GameSession.JobLevel);
+            NetSession.StartJob(c.seed, c.difficulty, GameSession.NetLevelPacked);
             return;
         }
         GameSession.PendingSeed = c.seed;
@@ -146,9 +169,17 @@ public class LobbyDirector : MonoBehaviour
             "<b>HAUNTSTEAD RENOVATION CO.</b>\n" +
             $"Jobs done: {GameSession.JobsDone}    Accidents: {GameSession.JobsFailed}\n" +
             $"Earned this shift: ${GameSession.TotalEarned}    Crew funds: <b>${CrewStore.Wallet}</b>\n" +
-            $"Crew level: <b>{GameSession.JobsDone + 1}</b>   <size=80%>(next: {RenovationDirector.NextUnlock(GameSession.JobsDone + 1)})</size>\n\n" +
+            StoryLine() +
             $"Crew: {crew}\n\n" +
-            "1. Pick a contract on the board\n2. Pull the red lever to drive";
+            "1. Buy gear on the HauntMart laptop\n2. Pull the red lever to drive to the next job";
+    }
+
+    private static string StoryLine()
+    {
+        LevelPlan.Recipe next = LevelPlan.Get(GameSession.NextLevel);
+        string name = next.house ?? "a random house";
+        return $"Run: next job <b>level {next.number}</b>  -  {name} ({next.stage})\n" +
+               (next.unlocks != "-" ? $"<size=80%>Reward: unlocks {next.unlocks}</size>\n\n" : "\n");
     }
 
     // ================================================================ Online (NetWorld gọi)
@@ -159,7 +190,7 @@ public class LobbyDirector : MonoBehaviour
         foreach (Contract c in Contracts)
         {
             w.WriteValueSafe(c.seed);
-            w.WriteValueSafe(c.difficulty);
+            w.WriteValueSafe(c.difficulty + c.level * 10f); // level cốt truyện gói vào phần nguyên (độ khó luôn < 1)
         }
         // Ví + kho của đội (cửa hàng HauntMart) - client cần trước khi vào nhà để thùng hàng giống host
         w.WriteValueSafe(CrewStore.Wallet);
@@ -172,7 +203,10 @@ public class LobbyDirector : MonoBehaviour
     {
         Selected = selected;
         for (int i = 0; i < Contracts.Length && i < seeds.Length; i++)
-            Contracts[i] = new Contract { seed = seeds[i], difficulty = diffs[i] };
+        {
+            int lv = Mathf.FloorToInt(diffs[i] / 10f);
+            Contracts[i] = new Contract { seed = seeds[i], difficulty = diffs[i] - lv * 10f, level = lv };
+        }
         Refresh();
     }
 }

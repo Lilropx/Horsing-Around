@@ -77,6 +77,7 @@ public class Repairable : Interactable
     private void Start()
     {
         originalLayer = gameObject.layer;
+        if (name.Contains("Window")) TaskTell.Add(gameObject, TaskTell.Kind.Draft, () => !IsRepaired); // gió lùa qua cửa sổ vỡ
         boardsGone = BoardsLeft == 0;
         if (boards != null)
         {

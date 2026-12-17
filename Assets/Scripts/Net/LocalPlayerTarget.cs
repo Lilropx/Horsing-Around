@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using UnityEngine;
 
 /// <summary>
@@ -44,6 +44,8 @@ public class LocalPlayerTarget : PlayerTarget
     public override Vector3 EyePosition => cam != null ? cam.transform.position : transform.position + Vector3.up * 0.8f;
     public override Vector3 ViewForward => cam != null ? cam.transform.forward : transform.forward;
     public override float Sanity01 => sanity != null ? sanity.Normalized : 1f;
+    private PlayerMotor motorRef;
+    public override bool IsCrouching => (motorRef != null || TryGetComponent(out motorRef)) && motorRef.IsCrouching;
 
     public override void Damage(float amount, string cause, MonsterBase killer)
     {

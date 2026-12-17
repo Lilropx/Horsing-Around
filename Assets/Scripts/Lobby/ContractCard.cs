@@ -27,8 +27,13 @@ public class ContractCard : Interactable
     {
         house = c.House;
         if (text != null)
-            text.text = $"<size=120%><b>CONTRACT #{index + 1}</b></size>\n\n<b>{c.House}</b>\n\n" +
+        {
+            LevelPlan.Recipe r = c.Recipe;
+            string head = r == null ? $"CONTRACT #{index + 1}" : $"LEVEL {r.number}";
+            string kind = r != null ? $"<size=80%>{r.stage}</size>\n" : "";
+            text.text = $"<size=120%><b>{head}</b></size>\n{kind}\n<b>{c.House}</b>\n\n" +
                         $"Danger: <b>{c.Danger}</b>\nPay: <b>~${c.EstimatedPay}</b>";
+        }
         if (selectedStamp != null) selectedStamp.SetActive(selected);
         if (paper != null)
         {

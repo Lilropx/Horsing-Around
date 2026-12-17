@@ -126,7 +126,7 @@ public class PlayerInteract : MonoBehaviour
         Stash(Held);
         inventory.SetActiveIndex(index);
         Draw(Held);
-        if (!Held.IsEmpty) PlayerSfx.Play(PlayerSfx.SwitchSlot, transform.position + Vector3.up * 0.4f, 0.4f, 6f, 0.05f);
+        if (!Held.IsEmpty) NetSfx.Player(PlayerSfx.SwitchSlot, transform.position + Vector3.up * 0.4f, 0.4f, 6f, 0.05f);
     }
 
     private void Stash(PlayerInventory.Slot s)
@@ -164,6 +164,7 @@ public class PlayerInteract : MonoBehaviour
         SetPreviewSlot(slot);
 
         playerUI.UpdatePlayerHint(
+            DoorDragger.Blocking ? "G - Drop" :
             slot != null ? HintPlace :
             slotBlockedReason != null ? slotBlockedReason :
             Held.usable != null ? (Held.usable.UseHint ?? HintUse) : HintThrow);
@@ -209,8 +210,8 @@ public class PlayerInteract : MonoBehaviour
         if (placeMask.value == 0) return null;
 
         Transform c = cam.transform;
-        if (!Physics.Raycast(c.position, c.forward, out RaycastHit hit, distance,
-                placeMask, QueryTriggerInteraction.Collide))
+        // Không đặt tấm tường xuyên qua tường: tường / đồ rắn trước lỗ thì chặn
+        if (!InteractRay.Cast(c.position, c.forward, distance, placeMask, transform, out RaycastHit hit, false))
             return null;
 
         if (hit.collider != lastSlotCollider)
@@ -243,7 +244,7 @@ public class PlayerInteract : MonoBehaviour
     {
         Transform c = cam.transform;
 
-        if (Physics.Raycast(c.position, c.forward, out RaycastHit hit, distance, mask))
+        if (InteractRay.Cast(c.position, c.forward, distance, mask, transform, out RaycastHit hit)) // không xuyên tường
         {
             // Chỉ tra lại component khi collider thay đổi
             if (hit.collider != lastCollider)
@@ -366,7 +367,7 @@ public class PlayerInteract : MonoBehaviour
             s.obj.SetLayerRecursive(heldItemLayer);
 
         if (s.usable != null) s.usable.Equip(cam.transform); // dụng cụ ngắm theo camera
-        PlayerSfx.Play(PlayerSfx.Pickup, item.transform.position, 0.55f, 8f);
+        NetSfx.Player(PlayerSfx.Pickup, item.transform.position, 0.55f, 8f);
 
         ClearTarget();
         playerUI.UpdateInteractionPrompt(string.Empty);
@@ -508,7 +509,7 @@ public class PlayerInteract : MonoBehaviour
 
         rb.angularVelocity = Random.insideUnitSphere * 1.5f; // không rơi thẳng đứng cân bằng
         Vector3 throwVel = throwIt ? cam.transform.forward * throwForce : Vector3.zero;
-        PlayerSfx.Play(throwIt ? PlayerSfx.Throw : PlayerSfx.Drop, obj.transform.position, throwIt ? 0.6f : 0.5f, 10f);
+        NetSfx.Player(throwIt ? PlayerSfx.Throw : PlayerSfx.Drop, obj.transform.position, throwIt ? 0.6f : 0.5f, 10f);
         if (throwIt)
             rb.AddForce(throwVel, ForceMode.VelocityChange);
 

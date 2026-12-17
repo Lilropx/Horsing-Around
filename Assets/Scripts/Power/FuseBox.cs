@@ -43,7 +43,12 @@ public class FuseBox : Interactable
         mpb = new MaterialPropertyBlock();
     }
 
-    private void Start() => UpdateLamp(true);
+    private void Start()
+    {
+        UpdateLamp(true);
+        // Cầu dao đang ngắt: xẹt lửa cho dễ tìm trong bóng tối
+        TaskTell.AddToggle(gameObject, TaskTell.Kind.Sparks, () => PowerSystem.Instance != null && PowerSystem.Instance.NeedsReset);
+    }
 
     public override string OnLook()
     {
@@ -65,7 +70,7 @@ public class FuseBox : Interactable
         }
 
         IsResetting = true;
-        PlayerSfx.Play(PlayerSfx.FuseLever, transform.position, 0.8f, 14f, 0.05f);
+        NetSfx.Player(PlayerSfx.FuseLever, transform.position, 0.8f, 14f, 0.05f);
         ResetProgress = 0f;
         NoiseSystem.Emit(transform.position, startNoiseRadius, NoiseType.Machine, gameObject);
         onResetStarted.Invoke();
@@ -95,7 +100,7 @@ public class FuseBox : Interactable
             SetLever(0f);
             PowerSystem.Instance?.RestorePower();
             NetWorld.RequestRestorePower(); // online (client): nhờ host khôi phục thật
-            PlayerSfx.Play(PlayerSfx.PowerOn, transform.position, 0.9f, 20f, 0.02f);
+            NetSfx.Player(PlayerSfx.PowerOn, transform.position, 0.9f, 20f, 0.02f);
             NoiseSystem.Emit(transform.position, finishNoiseRadius, NoiseType.Machine, gameObject);
             ScreenOverlay.Instance.Toast("Power restored");
             onResetCompleted.Invoke();

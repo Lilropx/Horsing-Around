@@ -77,11 +77,37 @@ public class SafeRoom : MonoBehaviour
         l.range = lampRange;
         l.shadows = LightShadows.Soft;
         lampGo.AddComponent<SafeLight>().Occluders = 1; // tường chắn: không "chiếu sáng" sang phòng bên
+        lamp = l;
+        lampSafe = lampGo.GetComponent<SafeLight>();
+        IsExtinguished = false;
+        flickerUntil = 0f;
+    }
+
+    // ================================================================ Hết giờ ca làm (HouseClock): đèn dầu cũng tắt
+
+    private Light lamp;
+    private SafeLight lampSafe;
+    private float flickerUntil;
+
+    /// <summary>Đèn dầu sảnh đã tắt (hết giờ): sảnh không còn hồi sanity, Shade săn vào được.</summary>
+    public bool IsExtinguished { get; private set; }
+
+    public void FlickerLamp(float duration) => flickerUntil = Time.time + duration;
+
+    public void Extinguish()
+    {
+        IsExtinguished = true;
+        flickerUntil = 0f;
+        if (lamp != null) lamp.enabled = false;
+        if (lampSafe != null) lampSafe.enabled = false;
     }
 
     private void Update()
     {
         if (Room == null) return;
+        if (lamp != null && !IsExtinguished)
+            lamp.intensity = Time.time < flickerUntil ? lampIntensity * (Random.value < 0.45f ? 0.05f : Random.Range(0.4f, 1f)) : lampIntensity;
+        if (IsExtinguished) return;
         if (player == null)
         {
             PlayerMotor m = FindFirstObjectByType<PlayerMotor>();

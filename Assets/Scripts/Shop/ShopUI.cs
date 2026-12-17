@@ -192,11 +192,11 @@ public class ShopUI : MonoBehaviour
 
         int have = CrewStore.Counts[index];
         string status = it.permanent ? $"Owned {have}/{it.maxOwned}" : $"In next crate: {have * Mathf.Max(1, it.amount)}" + (it.amount > 1 ? "" : $"/{it.maxOwned}");
-        UIFactory.Text(t, "Status", status, 20f, have > 0 ? Good : Soft, new Vector2(0f, 0f), new Vector2(130f, 36f), new Vector2(240f, 34f), TextAlignmentOptions.Left);
-
         string why = CrewStore.CannotBuy(index);
+        if (why != null && why.StartsWith("Unlocks")) status = why; // chưa tới level mở món này
+        UIFactory.Text(t, "Status", status, 20f, have > 0 ? Good : Soft, new Vector2(0f, 0f), new Vector2(130f, 36f), new Vector2(240f, 34f), TextAlignmentOptions.Left);
         bool ok = why == null;
-        Button buy = UIFactory.Button(t, "Buy", ok ? "BUY" : (why == "Not enough money" ? "NO CASH" : "MAXED"), new Vector2(1f, 0f), new Vector2(-95f, 38f), new Vector2(160f, 50f),
+        Button buy = UIFactory.Button(t, "Buy", ok ? "BUY" : why == "Not enough money" ? "NO CASH" : why.StartsWith("Unlocks") ? "LOCKED" : "MAXED", new Vector2(1f, 0f), new Vector2(-95f, 38f), new Vector2(160f, 50f),
             ok ? new Color(0.2f, 0.55f, 0.28f) : new Color(0.3f, 0.3f, 0.34f), Color.white, () => OnBuy(index));
         buy.interactable = ok;
     }

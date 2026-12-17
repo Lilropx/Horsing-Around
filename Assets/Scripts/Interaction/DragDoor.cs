@@ -214,6 +214,7 @@ public class DragDoor : Interactable
             {
                 if (m == null || !m.isActiveAndEnabled) continue;
                 if (m is FloorShark shark && !shark.Surfaced) continue; // bơi dưới sàn: chui qua dưới cửa
+                if (!BlocksDoors(m)) continue; // Shade đang vô hình, gián đang bám tường / trần
                 Vector3 d = m.transform.position - c;
                 d.y = 0f;
                 // Cửa đóng / hé: quái tới gần là phá mở
@@ -299,6 +300,7 @@ public class DragDoor : Interactable
         {
             if (m == null || !m.isActiveAndEnabled) continue;
             if (m is FloorShark shark && !shark.Surfaced) continue;
+            if (!BlocksDoors(m)) continue;
             float r = m.TryGetComponent(out UnityEngine.AI.NavMeshAgent ag) ? ag.radius : 0.35f;
             Vector3 p = m.transform.position + Vector3.up * 0.5f;
             Vector3 d = p - leafCollider.ClosestPoint(p);
@@ -307,6 +309,10 @@ public class DragDoor : Interactable
         }
         return best;
     }
+
+    /// <summary>Quái có thân đứng trên sàn: Shade lúc chưa hiện hình và gián đang bám tường / trần / bay không đụng cửa.</summary>
+    private static bool BlocksDoors(MonsterBase m) =>
+        !(m is ShadeMonster shade && !shade.IsManifested) && !(m is GiantRoach roach && !roach.OnFloor);
 
     /// <summary>Thân con quái (bán kính NavMeshAgent) chạm cánh cửa (cộng thêm margin).</summary>
     private bool MonsterTouchesLeaf(MonsterBase m, float margin)

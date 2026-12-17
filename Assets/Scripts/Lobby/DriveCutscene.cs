@@ -364,7 +364,7 @@ public class DriveCutscene : MonoBehaviour
     {
         houseNo.text = $"HOUSE  {GameSession.JobsDone + GameSession.JobsFailed + 1}";
         string danger = difficulty < 0.25f ? "<color=#8BD17C>LOW</color>" : difficulty < 0.5f ? "<color=#F2C14E>MEDIUM</color>" : "<color=#F0644B>HIGH</color>";
-        info.text = $"Danger: {danger}      Crew level {Mathf.Max(1, GameSession.JobLevel)}";
+        info.text = GameSession.ActiveLevel > 0 ? $"Level {GameSession.ActiveLevel}      Danger: {danger}" : $"Danger: {danger}      Crew level {Mathf.Max(1, GameSession.JobLevel)}";
         for (float k = 0f; k < 1f; k += Time.unscaledDeltaTime / 0.5f) { houseNo.alpha = k; yield return null; }
         houseNo.alpha = 1f;
         houseName.alpha = 1f;

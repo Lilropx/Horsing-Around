@@ -54,6 +54,7 @@ public class WallSlot : MonoBehaviour
     private void Start()
     {
         RenovationManager.RegisterTask(reward);
+        TaskTell.Add(gameObject, TaskTell.Kind.Crumbs, () => State != SlotState.Secured); // vụn rơi từ mép lỗ tường
     }
 
     private void OnDestroy()

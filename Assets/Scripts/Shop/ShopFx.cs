@@ -14,7 +14,7 @@ using UnityEngine.UI;
 /// </summary>
 public static class ShopFx
 {
-    public enum Kind : byte { Flash, Splash, Horn, Holy, Crumble }
+    public enum Kind : byte { Flash, Splash, Horn, Holy, Crumble, Spray }
 
     public static void Play(Kind kind, Vector3 pos)
     {
@@ -40,6 +40,9 @@ public static class ShopFx
             case Kind.Holy:
                 Flare(pos, new Color(1f, 0.85f, 0.45f), 8f, 6f, 0.35f);
                 Burst(pos, new Color(1f, 0.85f, 0.4f, 0.9f), 10, 1.2f, 0.03f, 0.6f, -0.2f, false);
+                break;
+            case Kind.Spray:
+                Burst(pos, new Color(0.85f, 0.95f, 0.8f, 0.45f), 6, 0.6f, 0.18f, 0.9f, -0.05f, true);
                 break;
             case Kind.Crumble:
                 Burst(pos, new Color(0.55f, 0.45f, 0.35f, 0.8f), 20, 1.2f, 0.06f, 1f, 1f, true);

@@ -172,6 +172,8 @@ public class LevelGenerator : MonoBehaviour
         var baseRng = new Random(seed);
         int target = Mathf.RoundToInt(Mathf.Lerp(minRooms, Mathf.Max(minRooms, maxRooms), difficulty))
                      + baseRng.Next(-roomCountJitter, roomCountJitter + 1);
+        LevelPlan.Recipe plan = LevelPlan.Active;
+        if (plan != null) target = plan.rooms; // căn nhà cốt truyện: số phòng cố định theo thiết kế
         target = Mathf.Max(2, target);
 
         // Thử lại với seed phụ (vẫn xác định theo seed gốc) nếu kết quả không đạt
@@ -241,7 +243,7 @@ public class LevelGenerator : MonoBehaviour
 
         // 2. Mở rộng
         int attempts = 0;
-        while (CountMainRooms() < targetRooms && frontier.Count > 0 && attempts < maxPlacementAttempts)
+        while (CountRooms() < targetRooms && frontier.Count > 0 && attempts < maxPlacementAttempts)
         {
             attempts++;
 
@@ -270,10 +272,10 @@ public class LevelGenerator : MonoBehaviour
         bool requiredOk = PlaceRequiredRooms();
 
         // 4. Bịt đầu hành lang cụt
-        if (capDeadEndCorridors) CapDeadEnds();
+        if (capDeadEndCorridors) CapDeadEnds(targetRooms);
 
         int minAcceptable = Mathf.Max(2, Mathf.RoundToInt(targetRooms * 0.75f));
-        return requiredOk && CountMainRooms() >= minAcceptable;
+        return requiredOk && CountRooms() >= minAcceptable;
     }
 
     private void FinishGeneration()
@@ -382,17 +384,36 @@ public class LevelGenerator : MonoBehaviour
     }
 
     /// <summary>Hành lang chỉ nối 1 phía là ngõ cụt: cố gắn 1 phòng (ưu tiên phòng ít cửa) vào đó.</summary>
-    private void CapDeadEnds()
+    /// <summary>
+    /// Đầu hành lang cụt: nhà còn thiếu phòng (so với số phòng thiết kế) thì gắn thêm phòng; đã đủ thì GỠ nhánh hành lang
+    /// cụt đi (playtest 15/12/2026: L19 thiết kế 8 phòng nhưng sinh 10 phòng + 18 hành lang vì đầu cụt nào cũng được gắn phòng).
+    /// </summary>
+    private void CapDeadEnds(int targetRooms)
     {
         var roomPrefabs = new List<RoomModule>();
         roomSet.GetByCategory(RoomModule.RoomCategory.Room, roomPrefabs);
         roomPrefabs.Sort((a, b) => a.Doorways.Count.CompareTo(b.Doorways.Count));
+
+        // Gỡ hết nhánh cụt khi đã đủ phòng (gỡ 1 đoạn có thể làm đoạn trước nó thành cụt -> lặp)
+        for (int pass = 0; pass < 16 && CountRooms() >= targetRooms; pass++)
+        {
+            bool pruned = false;
+            foreach (RoomModule corridor in new List<RoomModule>(rooms))
+            {
+                if (corridor.Category != RoomModule.RoomCategory.Corridor) continue;
+                if (corridor.Doorways.Count - corridor.CountFreeDoorways() > 1) continue;
+                RemoveRoom(corridor);
+                pruned = true;
+            }
+            if (!pruned) break;
+        }
 
         // Duyệt bản sao vì danh sách phòng thay đổi khi đặt thêm
         var snapshot = new List<RoomModule>(rooms);
         foreach (RoomModule corridor in snapshot)
         {
             if (corridor.Category != RoomModule.RoomCategory.Corridor) continue;
+            if (CountRooms() >= targetRooms) break; // đủ phòng rồi: không gắn thêm
 
             int connected = corridor.Doorways.Count - corridor.CountFreeDoorways();
             if (connected > 1) continue;
@@ -494,6 +515,39 @@ public class LevelGenerator : MonoBehaviour
             if (placedBounds[i].Intersects(b)) return true;
         }
         return false;
+    }
+
+    /// <summary>Số phòng thường (không tính sảnh, phòng đặc biệt, hành lang) - cách GDD / LevelPlan đếm "số phòng".</summary>
+    private int CountRooms()
+    {
+        int n = 0;
+        foreach (RoomModule r in rooms)
+            if (r.Category == RoomModule.RoomCategory.Room) n++;
+        return n;
+    }
+
+    /// <summary>Gỡ một phòng / hành lang vừa đặt (cửa nối bị bịt lại ở cả hai phía).</summary>
+    private void RemoveRoom(RoomModule room)
+    {
+        foreach (Doorway d in room.Doorways)
+        {
+            if (d == null) continue;
+            if (d.IsConnected) d.Disconnect();
+            frontier.Remove(d);
+        }
+        int idx = rooms.IndexOf(room);
+        if (idx >= 0)
+        {
+            rooms.RemoveAt(idx);
+            if (idx < placedBounds.Count) placedBounds.RemoveAt(idx);
+        }
+        if (sourcePrefab.TryGetValue(room, out RoomModule prefab))
+        {
+            usage[prefab] = Mathf.Max(0, UsageOf(prefab) - 1);
+            sourcePrefab.Remove(room);
+        }
+        room.gameObject.SetActive(false); // NavMesh dựng cùng frame: bỏ qua ngay, không đợi Destroy
+        DestroySafe(room.gameObject);
     }
 
     private int CountMainRooms()

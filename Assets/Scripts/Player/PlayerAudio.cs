@@ -63,15 +63,15 @@ public class PlayerAudio : MonoBehaviour
     private void OnLanded(float fallSpeed)
     {
         if (fallSpeed < minLandSpeed) return;
-        PlayerSfx.Play(PlayerSfx.Land, Feet, Mathf.Clamp01(0.35f + fallSpeed * 0.06f), 14f);
+        NetSfx.Player(PlayerSfx.Land, Feet, Mathf.Clamp01(0.35f + fallSpeed * 0.06f), 14f);
     }
 
-    private void OnExhausted() => PlayerSfx.Play(PlayerSfx.Breath, transform.position + Vector3.up * 0.3f, 0.7f, 8f, 0.04f);
+    private void OnExhausted() => NetSfx.Player(PlayerSfx.Breath, transform.position + Vector3.up * 0.3f, 0.7f, 8f, 0.04f);
 
     private void OnDamaged()
     {
         if (Time.time - lastHurt < 0.5f) return; // nhiều đòn liền nhau chỉ kêu 1 lần
         lastHurt = Time.time;
-        PlayerSfx.Play(PlayerSfx.Hurt, transform.position + Vector3.up * 0.3f, 0.8f, 12f);
+        NetSfx.Player(PlayerSfx.Hurt, transform.position + Vector3.up * 0.3f, 0.8f, 12f);
     }
 }

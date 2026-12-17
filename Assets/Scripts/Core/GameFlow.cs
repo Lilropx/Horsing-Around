@@ -1,4 +1,4 @@
-using System.Collections;
+﻿using System.Collections;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
@@ -101,6 +101,7 @@ public class GameFlow : MonoBehaviour
         ended = true;
         Spectator.End(); // đồng đội rời nhà thành công: người đã chết cũng thắng theo
         GameSession.JobsDone++;
+        GameSession.OnJobWon(); // level cốt truyện kế tiếp được mở (LevelPlan)
         if (renovation != null) GameSession.TotalEarned += renovation.Money;
 
         QuestLog.Instance?.Complete(ReturnQuestId);
@@ -238,6 +239,7 @@ public class GameFlow : MonoBehaviour
         }
         ended = true;
         GameSession.JobsFailed++;
+        GameSession.OnRunFailed(); // kiểu "run": cả đội gục = hết lượt, quay lại level 1
         summary.casualties = Casualties(summary);
         FreezeWorld(monstersToo: true);
         CursorLockManager.SetLocked(false);
@@ -305,6 +307,7 @@ public class GameFlow : MonoBehaviour
     /// <summary>Dừng người chơi và quái (màn hình kết thúc đang hiện).</summary>
     private void FreezeWorld(bool monstersToo = true)
     {
+        HouseClock.Instance?.Stop(); // màn kết thúc: đồng hồ ca làm dừng
         if (playerHealth != null)
         {
             if (playerHealth.TryGetComponent(out InputManager input)) input.enabled = false;
@@ -358,6 +361,12 @@ public class GameFlow : MonoBehaviour
         GameSession.LastDeathCause = null;
         GameSession.DeathsThisHouse = 0;
         GameSession.LevelNumber++; // màn tiếp theo
+        if (GameSession.ActiveLevel > 0) // lượt chơi: nhà kế tiếp theo LevelPlan
+        {
+            GameSession.ActiveLevel = GameSession.NextLevel;
+            GameSession.JobLevel = LevelPlan.JobLevelFor(GameSession.ActiveLevel);
+            GameSession.PendingDifficulty = LevelPlan.Get(GameSession.ActiveLevel).difficulty;
+        }
         ReloadScene();
     }
 

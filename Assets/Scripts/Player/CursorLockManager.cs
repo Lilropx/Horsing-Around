@@ -42,7 +42,7 @@ public class CursorLockManager : MonoBehaviour
         Keyboard kb = Keyboard.current;
         // Có menu tạm dừng thì ESC do PauseMenu xử lý
         if (PauseMenu.Instance != null && toggleKey == Key.Escape) { }
-        else if (kb != null && kb[toggleKey].wasPressedThisFrame)
+        else if (kb != null && !ChatSystem.Typing && !ChatSystem.JustClosed && kb[toggleKey].wasPressedThisFrame)
         {
             SetLocked(!IsLocked);
             return;
@@ -62,7 +62,7 @@ public class CursorLockManager : MonoBehaviour
     /// <summary>Màn hình cần chuột tự do (biên bản tai nạn / màn thắng; người chết chưa vào dead cam): click không khoá chuột lại.</summary>
     private static bool CursorNeeded()
     {
-        if (ShopUI.IsOpen) return true;
+        if (ShopUI.IsOpen || TutorialFieldManual.IsOpen) return true;
         if (FindFirstObjectByType<EndScreen>() != null) return true;
         if (Spectator.Active != null) return false;
         PlayerHealth h = FindFirstObjectByType<PlayerHealth>();

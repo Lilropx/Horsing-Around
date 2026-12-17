@@ -28,7 +28,7 @@ public class DriveLever : Interactable
 
     private IEnumerator PullThenDrive(LobbyDirector d)
     {
-        PlayerSfx.Play(PlayerSfx.FuseLever, transform.position, 0.9f, 12f);
+        NetSfx.Player(PlayerSfx.FuseLever, transform.position, 0.9f, 12f);
         Quaternion from = handle != null ? handle.localRotation : Quaternion.identity;
         Quaternion to = from * Quaternion.Euler(pulledEuler);
         for (float t = 0f; t < 1f; t += Time.deltaTime / 0.35f)
@@ -36,7 +36,7 @@ public class DriveLever : Interactable
             if (handle != null) handle.localRotation = Quaternion.Slerp(from, to, t);
             yield return null;
         }
-        AudioLibrary.PlayAt("Lobby/Engine", transform.position, 1f, 20f, () => ProceduralAudio.Growl(0.45f), 0.02f, 0f);
+        NetSfx.Shared("Lobby/Engine", "Engine", transform.position, 1f, 20f, 0.02f, 0f);
         yield return new WaitForSeconds(0.6f);
         d.Drive();
     }

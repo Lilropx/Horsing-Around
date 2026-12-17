@@ -1,4 +1,5 @@
-using UnityEngine;
+﻿using UnityEngine;
+using UnityEngine.AI;
 using UnityEngine.Events;
 
 /// <summary>
@@ -194,6 +195,7 @@ public class BakerCat : MonsterBase
     {
         float dt = Time.deltaTime;
         if (TickRepel()) { UpdateVisuals(); UpdateAnimator(dt); return; } // trúng đồ chống quái
+        if (state != State.Kneading && TickShadeAlarm(dt)) { UpdateVisuals(); UpdateAnimator(dt); return; } // đang rít về phía Shade
 
         switch (state)
         {
@@ -212,6 +214,7 @@ public class BakerCat : MonsterBase
 
     private void EnterRoam(float duration)
     {
+        EndSquat();
         state = State.Roam;
         SetStateName("Roam");
         stateTimer = duration;
@@ -267,7 +270,7 @@ public class BakerCat : MonsterBase
             }
         }
         else ResetHiddenWatch();
-        FollowPlayer();
+        if (!TickSquat(dt)) FollowPlayer();
 
         actionTimer -= dt;
         if (actionTimer > 0f) return;
@@ -276,6 +279,7 @@ public class BakerCat : MonsterBase
         {
             Yowl();
             actionTimer = yowlInterval;
+            if (squatDirt == null && !TargetHidden && Time.time >= squatCooldownUntil && Random.value < SquatChance) TryStartSquat();
         }
         else
         {
@@ -286,6 +290,7 @@ public class BakerCat : MonsterBase
 
     private void EnterContent()
     {
+        EndSquat();
         state = State.Content;
         SetStateName("Content");
         Need = 0f;
@@ -355,6 +360,20 @@ public class BakerCat : MonsterBase
             kneadTick -= kneadTickInterval;
             HurtPlayer(kneadDamagePerSecond * kneadTickInterval, "Kneaded into a biscuit by the Baker Cat");
         }
+    }
+
+    public bool IsKneading => state == State.Kneading;
+
+    /// <summary>Đang nhào ai thì giữ đúng người đó (host không đổi sang người gần hơn giữa chừng).</summary>
+    public override PlayerTarget PreferredTarget() =>
+        state == State.Kneading && target != null && target.IsAlive && PlayerTarget.All.Contains(target) ? target : null;
+
+    protected override void OnTargetChanged(PlayerTarget oldTarget, PlayerTarget newTarget)
+    {
+        // Người đang bị nhào biến mất (rời phòng / chết vì thứ khác): thôi nhào, không rút máu người mới từ xa
+        if (state != State.Kneading) return;
+        if (oldTarget != null && oldTarget.IsAlive) oldTarget.FreeFromRestraint();
+        EnterContent();
     }
 
     protected override void OnRepelled(RepelKind kind, Vector3 from, float duration)
@@ -443,6 +462,134 @@ public class BakerCat : MonsterBase
             Play("Purr", purrClip);
             if (animator != null) animator.SetTrigger(PettedHash);
         }
+    }
+
+    // ================================================================ AI nâng cấp
+    //  - Báo hiệu Shade: Shade đang hiện hình trong 16 m, hoặc bất kỳ Shade nào (kể cả đang ẩn / ngủ) trong 8 m -> mèo khựng lại,
+    //    quay về phía nó, rít (mắt đỏ). Shade chưa hiện hình thì chỉ rít tối đa 4 giây rồi thôi để ý con đó 20 giây.
+    //  - Nằm lì lên việc: gào (bị bỏ mặc) mà vẫn không ai vuốt -> có lúc tới nằm đè lên vết bẩn gần người chơi nhất;
+    //    vết đó KHÔNG lau được (Dirt.Blocker) cho tới khi vuốt mèo cho hết thèm. Nằm tối đa 60 giây.
+
+    private const float ShadeAlarmVisible = 16f;
+    private const float ShadeAlarmHidden = 8f;
+    private const float SquatChance = 0.5f;
+    private const float SquatMaxTime = 60f;
+
+    private float shadeCheckTimer, hissCooldown, alarmStarted = -1f;
+    private MonsterBase alarmShade;
+    private MonsterBase ignoredShade;
+    private float ignoreShadeUntil;
+
+    private Dirt squatDirt;
+    private float squatUntil, squatCooldownUntil, squatMeowAt;
+
+    /// <summary>Đang rít về phía Shade (debug / kiểm thử).</summary>
+    public bool IsAlarmed => alarmShade != null;
+    /// <summary>Vết bẩn đang nằm đè (null nếu không).</summary>
+    public Dirt SquattingOn => squatDirt;
+
+    private bool TickShadeAlarm(float dt)
+    {
+        hissCooldown -= dt;
+        shadeCheckTimer -= dt;
+        if (shadeCheckTimer <= 0f)
+        {
+            shadeCheckTimer = 0.4f;
+            MonsterBase found = null;
+            float bestD = float.PositiveInfinity;
+            foreach (MonsterBase s in FindObjectsByType<MonsterBase>(FindObjectsSortMode.None))
+            {
+                if (!(s is ShadeMonster) && !(s is SheetLurker)) continue;
+                bool visible = s is ShadeMonster sh && sh.IsManifested || s is SheetLurker lk && lk.IsRevealed;
+                if (!visible && s == ignoredShade && Time.time < ignoreShadeUntil) continue;
+                float d = Vector3.Distance(s.transform.position, transform.position);
+                if (d > (visible ? ShadeAlarmVisible : ShadeAlarmHidden) || d >= bestD) continue;
+                bestD = d;
+                found = s;
+            }
+            if (found != alarmShade) alarmStarted = found != null ? Time.time : -1f;
+            alarmShade = found;
+        }
+        if (alarmShade == null) return false;
+
+        // Shade còn ẩn: rít một lúc rồi thôi (không đứng chôn chân cạnh chỗ nó ngủ)
+        if (!(alarmShade is ShadeMonster shm && shm.IsManifested) && !(alarmShade is SheetLurker lkr && lkr.IsRevealed) && Time.time - alarmStarted > 4f)
+        {
+            ignoredShade = alarmShade;
+            ignoreShadeUntil = Time.time + 20f;
+            alarmShade = null;
+            return false;
+        }
+
+        Stop();
+        FaceTowards(alarmShade.transform.position, 540f);
+        if (hissCooldown <= 0f)
+        {
+            hissCooldown = 3f;
+            Play("Hiss", hissClip);
+        }
+        return true;
+    }
+
+    private void TryStartSquat()
+    {
+        if (player == null) return;
+        Dirt best = null;
+        float bestD = 16f;
+        foreach (Dirt d in Dirt.All)
+        {
+            if (d == null || SafeRoom.Contains(d.transform.position)) continue;
+            float dist = Vector3.Distance(d.transform.position, player.position);
+            if (dist < bestD && NavMesh.SamplePosition(d.transform.position, out _, 1f, agent.areaMask)) { bestD = dist; best = d; }
+        }
+        if (best == null) return;
+        squatDirt = best;
+        squatUntil = Time.time + SquatMaxTime;
+        agent.speed = catchUpSpeed;
+        MoveTo(best.transform.position);
+        Dirt.Blocker = IsBlocking;
+        if (logStateChanges) Debug.Log($"[BakerCat] nằm lì lên {best.name}", this);
+    }
+
+    /// <summary>true = đang xử lý nằm lì (không bám theo người chơi).</summary>
+    private bool TickSquat(float dt)
+    {
+        if (squatDirt == null) return false;
+        if (Time.time > squatUntil) { EndSquat(); return false; }
+        Vector3 to = squatDirt.transform.position - transform.position;
+        to.y = 0f;
+        if (to.magnitude > 0.45f) { agent.speed = to.magnitude > 6f ? catchUpSpeed : walkSpeed; MoveTo(squatDirt.transform.position); }
+        else
+        {
+            Stop();
+            if (player != null) FaceTowards(player.position, 200f);
+        }
+        return true;
+    }
+
+    private void EndSquat()
+    {
+        if (squatDirt != null) squatCooldownUntil = Time.time + 45f;
+        squatDirt = null;
+    }
+
+    /// <summary>Dirt.Blocker: vết này đang bị một con mèo nằm đè (đã tới nơi).</summary>
+    private static bool IsBlocking(Dirt d)
+    {
+        foreach (MonsterBase m in All)
+        {
+            if (!(m is BakerCat cat) || cat.squatDirt != d) continue;
+            Vector3 to = d.transform.position - cat.transform.position;
+            to.y = 0f;
+            if (to.magnitude > 0.9f) continue;
+            if (Time.time >= cat.squatMeowAt)
+            {
+                cat.squatMeowAt = Time.time + 2f;
+                cat.Meow(); // "mrrp" - vuốt tao trước đã
+            }
+            return true;
+        }
+        return false;
     }
 
     // ================================================================ Hành vi phụ
@@ -535,6 +682,7 @@ public class BakerCat : MonsterBase
                 eye = Color.Lerp(EyeCalm, EyeAngry, overpetLimit > 1 ? (float)overpetCount / (overpetLimit - 1) : 0f);
                 break;
         }
+        if (alarmShade != null) eye = EyeAngry; // đang rít về phía Shade
 
         for (int i = 0; i < eyes.Length; i++)
         {

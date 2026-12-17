@@ -1,4 +1,4 @@
-using UnityEngine;
+﻿using UnityEngine;
 using UnityEngine.Events;
 using UnityEngine.InputSystem;
 
@@ -40,7 +40,8 @@ public class Flashlight : MonoBehaviour
     public bool IsOn { get; private set; }
     public float Range => range;
 
-    private float flickerTimer;
+    private float flickerPhase;
+    private float cycleScale = 1f;
     private bool flickerDim;
 
     private void Awake()
@@ -73,7 +74,7 @@ public class Flashlight : MonoBehaviour
     {
         Keyboard kb = Keyboard.current;
         bool canControl = CursorLockManager.Instance == null || CursorLockManager.IsLocked;
-        if (kb != null && canControl && kb[toggleKey].wasPressedThisFrame && !IsRestrainedOrDead())
+        if (kb != null && canControl && !ChatSystem.Typing && kb[toggleKey].wasPressedThisFrame && !IsRestrainedOrDead())
             SetOn(!IsOn);
 
         if (IsOn)
@@ -88,7 +89,7 @@ public class Flashlight : MonoBehaviour
         }
 
         UpdateBeam();
-        ScreenOverlay.Instance.SetBattery(Battery / 100f, IsOn);
+        ScreenOverlay.Instance.SetBattery(Battery / 100f, IsOn, flickerDim);
     }
 
     public void SetOn(bool on)
@@ -102,7 +103,7 @@ public class Flashlight : MonoBehaviour
 
         IsOn = on;
         if (clickClip != null && audioSource != null) audioSource.PlayOneShot(clickClip);
-        else PlayerSfx.Play(PlayerSfx.Flashlight, transform.position + Vector3.up * 0.4f, 0.5f, 6f, 0.05f);
+        else NetSfx.Player(PlayerSfx.Flashlight, transform.position + Vector3.up * 0.4f, 0.5f, 6f, 0.05f);
         onToggle.Invoke();
         UpdateBeam();
     }
@@ -135,23 +136,35 @@ public class Flashlight : MonoBehaviour
     {
         if (spot == null) return;
 
-        bool lit = IsOn;
-        float k = 1f;
-
-        // Pin yếu: chập chờn, tối dần
-        if (IsOn && Battery < lowBattery)
+        if (!IsOn || Battery > lowBattery || lowBattery <= 0f)
         {
-            flickerTimer -= Time.deltaTime;
-            if (flickerTimer <= 0f)
-            {
-                flickerDim = Random.value < 0.3f;
-                flickerTimer = flickerDim ? Random.Range(0.03f, 0.12f) : Random.Range(0.2f, 1.2f);
-            }
-            k = Mathf.Lerp(0.35f, 1f, Battery / lowBattery) * (flickerDim ? 0.15f : 1f);
+            flickerPhase = 0f;
+            cycleScale = 1f;
+            flickerDim = false;
+            spot.enabled = IsOn;
+            spot.intensity = IsOn ? intensity : 0f;
+            return;
         }
 
-        spot.enabled = lit;
-        spot.intensity = intensity * k;
+        // A short dip every ~2 s becomes a longer dip every ~0.5 s.
+        float remaining = Mathf.Clamp01(Battery / lowBattery);
+        float period = Mathf.Lerp(0.5f, 2f, remaining * remaining);
+        flickerPhase += Time.deltaTime / (period * cycleScale);
+        if (flickerPhase >= 1f)
+        {
+            flickerPhase %= 1f;
+            cycleScale = Random.Range(0.88f, 1.12f);
+        }
+
+        float duration = Mathf.Lerp(0.25f, 0.12f, remaining);
+        float elapsed = flickerPhase * period * cycleScale;
+        float edge = Mathf.Min(elapsed, duration - elapsed);
+        float dip = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(edge / 0.045f));
+        flickerDim = dip > 0.5f;
+        float fade = Mathf.Clamp01(Battery / Mathf.Min(1f, lowBattery));
+        float output = Mathf.Lerp(0.45f, 1f, remaining) * fade;
+        spot.enabled = true;
+        spot.intensity = intensity * output * Mathf.Lerp(1f, 0.08f, dip);
     }
 
     private bool IsRestrainedOrDead()

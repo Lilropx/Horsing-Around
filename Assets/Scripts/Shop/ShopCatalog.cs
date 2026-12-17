@@ -48,6 +48,8 @@ public static class ShopCatalog
             prefab = "Shop/Crucifix", blurb = "Hold [Left Click] to raise it: monsters in front of you back off. Its faith runs out after ~10 s of use." },
         new Item { id = "air_horn", name = "Air Horn", price = 45, category = Category.Defense, maxOwned = 4,
             prefab = "Shop/AirHorn", blurb = "3 blasts. Scares nearby monsters off for a few seconds... and tells the whole house where you are." },
+        new Item { id = "bug_spray", name = "KILL-IT Bug Spray", price = 60, category = Category.Defense, maxOwned = 4,
+            prefab = "Shop/BugSpray", blurb = "Hold [Left Click] to spray. Knocks bugs off walls and flips them on their backs. Spray long enough and they stay down. Useless on anything without six legs." },
     };
 
     public static int IndexOf(string id)
@@ -100,6 +102,8 @@ public static class CrewStore
     {
         if (index < 0 || index >= ShopCatalog.Items.Length) return "Unknown item";
         ShopCatalog.Item it = ShopCatalog.Items[index];
+        int unlock = LevelPlan.ShopUnlockLevel(it.id);
+        if (GameSession.RunCleared < unlock) return $"Unlocks after level {unlock}";
         if (Counts[index] >= it.maxOwned) return it.permanent ? "Already own the max" : "Crate is full of these";
         if (Wallet < it.price) return "Not enough money";
         return null;

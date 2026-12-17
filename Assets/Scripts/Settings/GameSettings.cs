@@ -20,6 +20,8 @@ public enum SettingId
     VoiceVolume, // giọng người chơi khác (proximity voice)
     MicVolume,   // mic của mình
     VoiceEffect, // hiệu ứng méo giọng: 0 tắt, 1 radio, 2 broken
+    InputDevice,  // micro dùng cho voice chat (lưu theo TÊN thiết bị, 0 = mặc định hệ thống)
+    OutputDevice, // loa / tai nghe phát voice chat
 }
 
 /// <summary>
@@ -104,12 +106,23 @@ public static class GameSettings
     public static float Get(SettingId id)
     {
         EnsureLoaded();
+        if (IsDevice(id)) return DeviceIndex(id);
         return values[(int)id];
     }
 
     public static void Set(SettingId id, float value)
     {
         EnsureLoaded();
+        if (IsDevice(id))
+        {
+            string[] opts = GetOptions(id);
+            int i = Mathf.Clamp(Mathf.RoundToInt(value), 0, opts.Length - 1);
+            string name = i == 0 ? "" : opts[i];
+            if (PlayerPrefs.GetString(DeviceKey(id), "") == name) return;
+            PlayerPrefs.SetString(DeviceKey(id), name);
+            Changed?.Invoke(id);
+            return;
+        }
         value = Clamp(id, value);
         if (Mathf.Approximately(values[(int)id], value)) return;
 
@@ -177,6 +190,12 @@ public static class GameSettings
             case SettingId.VoiceEffect:
                 return VoiceEffects;
 
+            case SettingId.InputDevice:
+                return DeviceList(InputDeviceProvider != null ? InputDeviceProvider() : MicrophoneNames());
+
+            case SettingId.OutputDevice:
+                return DeviceList(OutputDeviceProvider != null ? OutputDeviceProvider() : null);
+
             case SettingId.Quality:
                 string[] names = QualitySettings.names;
                 var upper = new string[names.Length];
@@ -209,6 +228,46 @@ public static class GameSettings
     }
 
     private static readonly string[] OffOn = { "OFF", "ON" };
+
+    // ---------------- Thiết bị âm thanh (voice chat) ----------------
+
+    public const string DefaultDevice = "SYSTEM DEFAULT";
+
+    /// <summary>
+    /// Danh sách thiết bị thật (ProximityVoice gán khi Vivox sẵn sàng). Chưa có (chơi offline / ở menu):
+    /// micro lấy từ Microphone.devices của Unity, loa chỉ có "mặc định hệ thống".
+    /// </summary>
+    public static Func<string[]> InputDeviceProvider, OutputDeviceProvider;
+
+    /// <summary>Tên thiết bị đã chọn ("" = mặc định hệ thống).</summary>
+    public static string InputDeviceName => PlayerPrefs.GetString(DeviceKey(SettingId.InputDevice), "");
+    public static string OutputDeviceName => PlayerPrefs.GetString(DeviceKey(SettingId.OutputDevice), "");
+
+    private static bool IsDevice(SettingId id) => id == SettingId.InputDevice || id == SettingId.OutputDevice;
+    private static string DeviceKey(SettingId id) => Prefix + id + ".name";
+
+    private static int DeviceIndex(SettingId id)
+    {
+        string name = id == SettingId.InputDevice ? InputDeviceName : OutputDeviceName;
+        if (string.IsNullOrEmpty(name)) return 0;
+        string[] opts = GetOptions(id);
+        int i = Array.IndexOf(opts, name);
+        return i < 0 ? 0 : i; // thiết bị đã rút ra -> hiện "mặc định"
+    }
+
+    private static string[] MicrophoneNames()
+    {
+        try { return Microphone.devices; } catch { return null; }
+    }
+
+    private static string[] DeviceList(string[] devices)
+    {
+        var list = new List<string> { DefaultDevice };
+        if (devices != null)
+            foreach (string d in devices)
+                if (!string.IsNullOrEmpty(d) && !list.Contains(d)) list.Add(d);
+        return list.ToArray();
+    }
 
     private static float Clamp(SettingId id, float value)
     {

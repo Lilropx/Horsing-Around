@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using Unity.Services.Vivox;
@@ -54,6 +54,16 @@ public class ProximityVoice : MonoBehaviour
     {
         GameSettings.Changed -= OnSettingChanged;
         Unsubscribe();
+        if (vivoxInitialized)
+        {
+            try
+            {
+                VivoxService.Instance.AvailableInputDevicesChanged -= OnAvailableDevicesChanged;
+                VivoxService.Instance.AvailableOutputDevicesChanged -= OnAvailableDevicesChanged;
+            }
+            catch { }
+            GameSettings.InputDeviceProvider = GameSettings.OutputDeviceProvider = null;
+        }
         if (Instance == this) Instance = null;
     }
 
@@ -81,6 +91,83 @@ public class ProximityVoice : MonoBehaviour
     {
         if (id == SettingId.VoiceVolume || id == SettingId.MicVolume) ApplyDeviceVolumes();
         if (id == SettingId.VoiceVolume || id == SettingId.VoiceEffect) RefreshTaps();
+        if (id == SettingId.InputDevice || id == SettingId.OutputDevice) _ = ApplyAudioDevicesAsync();
+    }
+
+    // ================================================================ Thiết bị (Cài đặt > AUDIO > DEVICES)
+
+    private static readonly string[] VivoxDefaultNames = { "Default System Device", "Default Communication Device", "No Device" };
+
+    private static bool IsVivoxSpecial(string name)
+    {
+        foreach (string s in VivoxDefaultNames) if (string.Equals(name, s, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
+
+    /// <summary>Vivox sẵn sàng: danh sách thiết bị trong Cài đặt lấy từ Vivox (đúng tên Vivox dùng để chọn).</summary>
+    private void HookDeviceLists()
+    {
+        GameSettings.InputDeviceProvider = () =>
+        {
+            var list = new List<string>();
+            foreach (VivoxInputDevice d in VivoxService.Instance.AvailableInputDevices) if (!IsVivoxSpecial(d.DeviceName)) list.Add(d.DeviceName);
+            return list.ToArray();
+        };
+        GameSettings.OutputDeviceProvider = () =>
+        {
+            var list = new List<string>();
+            foreach (VivoxOutputDevice d in VivoxService.Instance.AvailableOutputDevices) if (!IsVivoxSpecial(d.DeviceName)) list.Add(d.DeviceName);
+            return list.ToArray();
+        };
+    }
+
+    /// <summary>Chọn micro / loa theo cài đặt (tên rỗng hoặc thiết bị đã rút ra = mặc định hệ thống).</summary>
+    private async Task ApplyAudioDevicesAsync()
+    {
+        if (!vivoxInitialized) return;
+        try
+        {
+            VivoxInputDevice inDev = null, inDefault = null;
+            foreach (VivoxInputDevice d in VivoxService.Instance.AvailableInputDevices)
+            {
+                if (d.DeviceName == GameSettings.InputDeviceName) inDev = d;
+                if (inDefault == null && string.Equals(d.DeviceName, VivoxDefaultNames[0], StringComparison.OrdinalIgnoreCase)) inDefault = d;
+            }
+            VivoxInputDevice wantIn = inDev ?? inDefault;
+            if (wantIn != null && VivoxService.Instance.ActiveInputDevice?.DeviceID != wantIn.DeviceID)
+                await VivoxService.Instance.SetActiveInputDeviceAsync(wantIn);
+
+            VivoxOutputDevice outDev = null, outDefault = null;
+            foreach (VivoxOutputDevice d in VivoxService.Instance.AvailableOutputDevices)
+            {
+                if (d.DeviceName == GameSettings.OutputDeviceName) outDev = d;
+                if (outDefault == null && string.Equals(d.DeviceName, VivoxDefaultNames[0], StringComparison.OrdinalIgnoreCase)) outDefault = d;
+            }
+            VivoxOutputDevice wantOut = outDev ?? outDefault;
+            if (wantOut != null && VivoxService.Instance.ActiveOutputDevice?.DeviceID != wantOut.DeviceID)
+                await VivoxService.Instance.SetActiveOutputDeviceAsync(wantOut);
+        }
+        catch (Exception e) { Debug.LogWarning("[ProximityVoice] Device: " + e.Message); }
+    }
+
+    // Cắm / rút thiết bị khi đang chơi: áp lại lựa chọn (thiết bị đã chọn cắm lại thì tự dùng lại)
+    private void OnAvailableDevicesChanged() => _ = ApplyAudioDevicesAsync();
+
+    private async Task InitVivoxAsync()
+    {
+        if (vivoxInitialized) return;
+        await VivoxService.Instance.InitializeAsync();
+        vivoxInitialized = true;
+        HookDeviceLists();
+        VivoxService.Instance.AvailableInputDevicesChanged += OnAvailableDevicesChanged;
+        VivoxService.Instance.AvailableOutputDevicesChanged += OnAvailableDevicesChanged;
+    }
+
+    /// <summary>Khởi động Vivox (chưa vào kênh nào) để trang Cài đặt > DEVICES liệt kê được micro / loa thật.</summary>
+    public async Task InitDevicesAsync()
+    {
+        await InitVivoxAsync();
+        await ApplyAudioDevicesAsync();
     }
 
     /// <summary>Âm lượng giọng người khác (loa) + mic của mình theo cài đặt.</summary>
@@ -126,14 +213,11 @@ public class ProximityVoice : MonoBehaviour
         StatusText = "Voice: connecting...";
         try
         {
-            if (!vivoxInitialized)
-            {
-                await VivoxService.Instance.InitializeAsync();
-                vivoxInitialized = true;
-            }
+            await InitVivoxAsync();
             Subscribe(); // đăng ký sự kiện TRƯỚC khi login / join
             if (!VivoxService.Instance.IsLoggedIn)
                 await VivoxService.Instance.LoginAsync(new LoginOptions { DisplayName = "Player" });
+            await ApplyAudioDevicesAsync(); // micro / loa đã chọn trong Cài đặt
             if (channel != channelName) return; // đã rời trong lúc chờ
 
             var props = new Channel3DProperties(audibleDistance, conversationalDistance, fadeIntensity, AudioFadeModel.InverseByDistance);
@@ -305,7 +389,7 @@ public class ProximityVoice : MonoBehaviour
         MoveTaps();
 
         Keyboard kb = Keyboard.current;
-        if (kb != null && kb[muteKey].wasPressedThisFrame && !RebindRow.IsRebinding && CursorLockManager.IsLocked)
+        if (kb != null && kb[muteKey].wasPressedThisFrame && !RebindRow.IsRebinding && CursorLockManager.IsLocked && !ChatSystem.Typing)
             SetMuted(!muted);
 
         // Vị trí "miệng + tai" = camera người chơi (góc nhìn thứ nhất)

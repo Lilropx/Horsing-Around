@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -40,8 +40,10 @@ public class ScreenOverlay : MonoBehaviour
     private TextMeshProUGUI hintText;
 
     private GameObject batteryPanel;
-    private RectTransform batteryFill;
-    private Image batteryFillImage;
+    private readonly Image[] chargeCells = new Image[10];
+    private Image torchIcon;
+    private Sprite litTorch, idleTorch;
+    private TMP_Text lampState;
     private TextMeshProUGUI batteryText;
     private int lastBatteryPct = -1;
     private bool lastBatteryOn;
@@ -89,6 +91,7 @@ public class ScreenOverlay : MonoBehaviour
 
     public void Toast(string text, float duration = 3f)
     {
+        toastGroup.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, HouseClock.Instance != null && HouseClock.Instance.Ticking ? -225f : -120f);
         toastText.text = text;
         toastUntil = Time.unscaledTime + duration;
         toastGroup.alpha = 1f;
@@ -115,21 +118,34 @@ public class ScreenOverlay : MonoBehaviour
     }
 
     /// <summary>Ô pin đèn pin (góc trái dưới). battery01: 0..1</summary>
-    public void SetBattery(float battery01, bool on)
+    public void SetBattery(float battery01, bool on, bool dim = false)
     {
         if (!batteryPanel.activeSelf) batteryPanel.SetActive(true);
 
         int pct = Mathf.CeilToInt(Mathf.Clamp01(battery01) * 100f);
+        on = on && pct > 0;
+        // Only the lens flickers. Keep the switch and percentage readable.
+        var lens = on && !dim ? litTorch : idleTorch;
+        if (torchIcon.sprite != lens) torchIcon.sprite = lens;
         if (pct == lastBatteryPct && on == lastBatteryOn) return;
         lastBatteryPct = pct;
         lastBatteryOn = on;
 
-        batteryFill.anchorMax = new Vector2(Mathf.Clamp01(battery01), 1f);
-        batteryFillImage.color = pct <= 15 ? new Color(0.95f, 0.25f, 0.2f)
-                               : pct <= 40 ? new Color(0.95f, 0.75f, 0.25f)
-                               : new Color(0.55f, 0.9f, 0.45f);
-        batteryText.text = $"[F] Flashlight {(on ? "ON" : "OFF")}  {pct}%";
-        batteryText.color = on ? Color.white : new Color(1f, 1f, 1f, 0.6f);
+        Color charge = pct <= 15 ? new Color32(251,84,49,255) :
+            pct <= 40 ? new Color32(247,174,60,255) :
+            on ? new Color32(195,245,96,255) : new Color32(144,164,111,255);
+        for (int i = 0; i < chargeCells.Length; i++)
+        {
+            float fraction = Mathf.Clamp01((pct - i * 10) / 10f);
+            chargeCells[i].enabled = fraction > 0;
+            chargeCells[i].fillAmount = fraction;
+            chargeCells[i].color = charge;
+        }
+
+        lampState.text = on ? "ON" : "OFF";
+        lampState.color = on ? new Color32(255,218,98,255) : new Color32(219,212,193,255);
+        batteryText.color = pct <= 40 ? charge : new Color32(255,242,207,255);
+        batteryText.text = $"{pct}%";
     }
 
     // ================================================================ Dựng UI
@@ -176,12 +192,28 @@ public class ScreenOverlay : MonoBehaviour
         hintText.gameObject.SetActive(false);
 
         // --- Pin đèn pin (trái dưới, không đè thanh túi đồ bên phải)
-        batteryPanel = Panel(transform, "Battery", Vector2.zero, Vector2.zero, new Vector2(230f, 70f), new Vector2(400f, 70f), new Color(0f, 0f, 0f, 0.45f));
-        batteryText = Text(batteryPanel.transform, "Text", "", 24, new Vector2(0f, 0.42f), Vector2.one, Color.white);
-        GameObject battBg = Panel(batteryPanel.transform, "Bar", new Vector2(0.05f, 0.15f), new Vector2(0.95f, 0.36f), Vector2.zero, Vector2.zero, new Color(1f, 1f, 1f, 0.15f));
-        GameObject battFill = Panel(battBg.transform, "Fill", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0.55f, 0.9f, 0.45f));
-        batteryFill = battFill.GetComponent<RectTransform>();
-        batteryFillImage = battFill.GetComponent<Image>();
+        var center = Vector2.one * .5f;
+        idleTorch = Resources.Load<Sprite>("CrewGear/TorchIdle");
+        litTorch = Resources.Load<Sprite>("CrewGear/TorchLit");
+        torchIcon = UIFactory.Image(transform,"Battery",idleTorch,Color.white,
+            Vector2.zero,new Vector2(210,74),new Vector2(360,84));
+        batteryPanel = torchIcon.gameObject;
+        var parent = torchIcon.transform;
+        var gauge = Resources.Load<Sprite>("CrewGear/Gauge");
+        for (int i = 0; i < chargeCells.Length; i++)
+        {
+            var bar = UIFactory.Image(parent,"Cell "+i,gauge,Color.white,
+                center,new Vector2(-151 + 13*i,1.5f),new Vector2(10.5f,26));
+            bar.type = Image.Type.Filled;
+            bar.fillMethod = Image.FillMethod.Horizontal;
+            bar.fillOrigin = 0;
+            chargeCells[i] = bar;
+        }
+        batteryText = UIFactory.Text(parent,"Charge","",24,Color.white,center,new Vector2(17,2),new Vector2(82,36));
+        batteryText.font = TMP_Settings.defaultFontAsset;
+        UIFactory.Text(parent,"F","F",19,Color.black,center,new Vector2(101,14),new Vector2(32,24)).font = TMP_Settings.defaultFontAsset;
+        lampState = UIFactory.Text(parent,"State","",18,Color.white,center,new Vector2(101,-12),new Vector2(51,25));
+        lampState.font = TMP_Settings.defaultFontAsset;
         batteryPanel.SetActive(false);
 
         // --- Màn hình chết

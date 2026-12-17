@@ -111,6 +111,83 @@ public static class TutorialBuilder
         // ----- Phòng ngủ: tủ trốn
         RoomSpawnPoint wardPt = Points(bed, RoomSpawnPoint.SpawnType.WallTask).FirstOrDefault();
         if (wardPt != null) Wardrobe(wardPt);
+        Physics.SyncTransforms();
+
+        // ----- Việc vặt (đã có trong game thật): ván sàn kêu (phòng khách), sơn tường + bóng đèn + túi rác (phòng ngủ),
+        //       thùng rác ở sảnh như game thật. Model + hiệu ứng (bụi, vảy sơn, tia lửa, ruồi) giống hệt game.
+        SqueakyBoard board = null;
+        foreach (RoomModule room in new[] { living, hall, bed })
+        {
+            foreach (RoomSpawnPoint p in Points(room, RoomSpawnPoint.SpawnType.FloorTask).Concat(Points(room, RoomSpawnPoint.SpawnType.Prop)))
+            {
+                foreach (float yaw in new[] { 0f, 90f })
+                {
+                    Quaternion r = room.transform.rotation * Quaternion.Euler(0f, yaw, 0f);
+                    if (Physics.CheckBox(p.transform.position + Vector3.up * 0.3f, new Vector3(0.3f, 0.22f, 0.72f), r, ~0, QueryTriggerInteraction.Ignore)) continue;
+                    board = ChoreProp("SqueakyBoard", p.transform.position, r).GetComponent<SqueakyBoard>();
+                    break;
+                }
+                if (board != null) break;
+            }
+            if (board != null) break;
+        }
+        Physics.SyncTransforms();
+
+        PaintPatch paint = null;
+        foreach (RoomSpawnPoint p in Points(bed, RoomSpawnPoint.SpawnType.WallTask))
+        {
+            if (p == wardPt) continue;
+            Vector3 into = -p.transform.forward;
+            into.y = 0f;
+            into.Normalize();
+            Vector3 onWall = p.transform.position + into * 0.05f;
+            onWall.y = bed.transform.position.y + 0.95f;
+            Quaternion r = Quaternion.LookRotation(into, Vector3.up);
+            if (Physics.CheckBox(onWall - into * 0.3f, new Vector3(0.6f, 0.45f, 0.2f), r, ~0, QueryTriggerInteraction.Ignore)) continue;
+            paint = ChoreProp("PaintPatch", onWall, r).GetComponent<PaintPatch>();
+            break;
+        }
+
+        BulbSocket bulb = null;
+        const float reachBottom = 1.7f; // = RenovationDirector.bulbReachBottom
+        foreach (RoomModule room in new[] { bed, living })
+        {
+            Light lamp = room.Lights.FirstOrDefault(l => l != null && l.transform.position.y - room.transform.position.y > reachBottom + 0.4f);
+            if (lamp == null) continue;
+            var go = new GameObject("BulbSocket");
+            go.layer = LayerMask.NameToLayer("Interactable");
+            go.transform.SetParent(house, false);
+            float floorY = room.transform.position.y, top = lamp.transform.position.y + 0.1f, bottom = floorY + reachBottom;
+            go.transform.SetPositionAndRotation(new Vector3(lamp.transform.position.x, (top + bottom) * 0.5f, lamp.transform.position.z), Quaternion.identity);
+            var col = go.AddComponent<BoxCollider>();
+            col.isTrigger = true;
+            col.size = new Vector3(0.7f, top - bottom, 0.7f);
+            bulb = go.AddComponent<BulbSocket>();
+            bulb.Setup(lamp, 10);
+            break;
+        }
+
+        // Đồ cầm cho các việc trên + 2 túi rác, thùng rác ở sảnh
+        var bedSpots = FreeSpots(bed, 4);
+        int bags = 0;
+        for (int i = 0; i < bedSpots.Count; i++)
+        {
+            string item = i == 0 ? "LightBulb" : i == 1 ? "PaintRoller" : "TrashBag";
+            if (item == "LightBulb" && bulb == null) continue;
+            if (item == "PaintRoller" && paint == null) continue;
+            ChoreProp(item, bedSpots[i] + Vector3.up * (item == "TrashBag" ? 0.3f : 0.08f), Quaternion.Euler(item == "TrashBag" ? 0f : 90f, i * 50f, 0f));
+            if (item == "TrashBag") bags++;
+        }
+        TrashBin bin = null;
+        Physics.SyncTransforms();
+        if (bags > 0 && (RenovationDirector.FindBinBesideExit(foyer, out Vector3 binPos, out Quaternion binRot) || RenovationDirector.FindBinSpot(foyer, out binPos, out binRot))) // cùng luật đặt như game thật: không xuyên tường / tủ
+        {
+            bin = ChoreProp("TrashBin", binPos, binRot).GetComponent<TrashBin>();
+            bin.SetGoal(bags, 10);
+            PrefabUtility.RecordPrefabInstancePropertyModifications(bin); // lưu số túi vào scene
+        }
+        Note(bed.transform.position + new Vector3(0f, 1.55f, 0f), Vector3.left,
+            "ODD JOBS - look for the signs\n\nSPLIT BOARD + dust puffing = it CREAKS.\n   HAMMER it 3 times.\nBRICKS + falling paint flakes =\n   peeling wall. PAINT ROLLER, hold LMB.\nDARK LAMP + sparks = dead bulb.\n   Hold a LIGHT BULB, look up, E.\nFLIES = trash bag. Carry it to the\n   green bin in the foyer.");
 
         // ----- Giấy note hướng dẫn
         Note(new Vector3(1.5f, 1.6f, 1f), Vector3.right,
@@ -145,13 +222,18 @@ public static class TutorialBuilder
         so.FindProperty("breakableWall").objectReferenceValue = bw;
         so.FindProperty("door").objectReferenceValue = door;
         so.FindProperty("roomsRoot").objectReferenceValue = house;
+        so.FindProperty("squeakyBoard").objectReferenceValue = board;
+        so.FindProperty("paintPatch").objectReferenceValue = paint;
+        so.FindProperty("bulbSocket").objectReferenceValue = bulb;
+        so.FindProperty("trashBin").objectReferenceValue = bin;
         so.ApplyModifiedPropertiesWithoutUndo();
 
         EditorSceneManager.MarkSceneDirty(scene);
         EditorSceneManager.SaveScene(scene);
         AddToBuildSettings(ScenePath);
 
-        string report = $"Tutorial: window={(window != null)}, slot={(slot != null)}, wall={(bw != null)}, door={(door != null)}, " +
+        string report = $"Tutorial: board={(board != null)}, paint={(paint != null)}, bulb={(bulb != null)}, bags={bags}, bin={(bin != null)}, " +
+                        $"window={(window != null)}, slot={(slot != null)}, wall={(bw != null)}, door={(door != null)}, " +
                         $"wardrobe={(wardPt != null)}, tools={toolSpots.Count}/4, rooms={pairs.Count / 2} cửa nối";
         Debug.Log("[TutorialBuilder] " + report);
 
@@ -196,6 +278,14 @@ public static class TutorialBuilder
     private static GameObject Prop(string name, Vector3 pos, Quaternion rot)
     {
         var prefab = AssetDatabase.LoadAssetAtPath<GameObject>($"{PropDir}/{name}.prefab");
+        var go = (GameObject)PrefabUtility.InstantiatePrefab(prefab, house);
+        go.transform.SetPositionAndRotation(pos, rot);
+        return go;
+    }
+
+    private static GameObject ChoreProp(string name, Vector3 pos, Quaternion rot)
+    {
+        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/Resources/Chores/{name}.prefab");
         var go = (GameObject)PrefabUtility.InstantiatePrefab(prefab, house);
         go.transform.SetPositionAndRotation(pos, rot);
         return go;

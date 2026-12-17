@@ -31,7 +31,7 @@ public class PlayerStun : MonoBehaviour
         stunLength = Mathf.Min(5f, Mathf.Max(duration, remaining + duration * 0.4f));
         stunStart = Time.time;
         stunUntil = Time.time + stunLength;
-        PlayerSfx.Play(PlayerSfx.Stunned, transform.position + Vector3.up * 0.4f, 0.8f, 10f, 0.05f);
+        NetSfx.Player(PlayerSfx.Stunned, transform.position + Vector3.up * 0.4f, 0.8f, 10f, 0.05f);
         EnsureStars();
     }
 
